@@ -18,12 +18,12 @@ import {
   Modal,
   Select,
   Space,
-  Table
+  Spin
 } from 'antd'
 import type { MenuProps } from 'antd'
 import { api } from '../api/client'
 import { SoftTag } from '../components/skyline/CloudBadges'
-import { SparklineSvg } from '../components/skyline/TrafficCharts'
+import { SkylineStatus } from '../components/skyline/SkylineStatus'
 import { useAuth } from '../context/AuthContext'
 import { useCluster } from '../context/ClusterContext'
 import type { InstanceMetricBrief, LBClusterItem, PortMetricsResponse } from '../types'
@@ -89,7 +89,6 @@ export const LoadBalancersPage: React.FC = () => {
     const onlineNodes = clusters.reduce((s, c) => s + c.online_node_count, 0)
     const totalListeners = clusters.reduce((s, c) => s + c.listener_count, 0)
     const totalPools = clusters.reduce((s, c) => s + c.pool_count, 0)
-    const haCount = clusters.filter((c) => c.keepalived_enabled && c.vip_address).length
     const failoverCount = clusters.filter((c) => c.vip_failover_active).length
     let totalIn = 0
     let totalOut = 0
@@ -112,7 +111,6 @@ export const LoadBalancersPage: React.FC = () => {
       onlineNodes,
       totalListeners,
       totalPools,
-      haCount,
       failoverCount,
       totalIn,
       totalOut,
@@ -143,7 +141,7 @@ export const LoadBalancersPage: React.FC = () => {
     setProbingId(id)
     try {
       await api.post(`/clusters/${id}/probe`)
-      message.success('实例节点巡检完成')
+      message.success('巡检完成')
       await handleRefreshAll()
     } finally {
       setProbingId(null)
@@ -164,9 +162,8 @@ export const LoadBalancersPage: React.FC = () => {
 
   const handleDelete = (cl: LBClusterItem) => {
     modal.confirm({
-      title: `确认删除负载均衡实例 ${cl.name}？`,
-      content: '删除后将同步移除平台内关联的节点、监听规则与服务器组记录。',
-      okText: '确认删除',
+      title: `确认删除实例 ${cl.name}？`,
+      okText: '删除',
       okButtonProps: { danger: true },
       cancelText: '取消',
       onOk: async () => {
@@ -185,7 +182,7 @@ export const LoadBalancersPage: React.FC = () => {
         ...values,
         environment: (values.environment || '').trim()
       })
-      message.success('负载均衡实例已创建，请接入节点以自动识别 VIP 与存量监听')
+      message.success('实例已创建')
       setCreateOpen(false)
       createForm.resetFields()
       await handleRefreshAll()
@@ -201,7 +198,7 @@ export const LoadBalancersPage: React.FC = () => {
       ...values,
       environment: (values.environment || '').trim()
     })
-    message.success('实例属性已更新')
+    message.success('已保存')
     setEditCluster(null)
     await handleRefreshAll()
   }
@@ -217,7 +214,7 @@ export const LoadBalancersPage: React.FC = () => {
       }>(`/clusters/${cl.id}/sync-remote`)
       const d = res.data
       message.success(
-        `已从节点 ${d.synced_from} 同步：VIP ${d.vip_address || '无'}，新增监听 ${d.created_listeners} 个、服务器组 ${d.created_pools} 个`
+        `同步完成：VIP ${d.vip_address || '-'}，新增 ${d.created_listeners} 监听 / ${d.created_pools} 后端组`
       )
       await handleRefreshAll()
     } finally {
@@ -236,13 +233,13 @@ export const LoadBalancersPage: React.FC = () => {
           {
             key: 'sync_remote',
             icon: <CloudDownloadOutlined />,
-            label: '从节点同步存量配置与 VIP',
+            label: '同步节点存量配置',
             onClick: () => handleSyncRemote(cl)
           },
           {
             key: 'probe',
             icon: <RadarChartOutlined />,
-            label: probingId === cl.id ? '巡检中...' : '立即巡检节点',
+            label: probingId === cl.id ? '巡检中...' : '立即巡检',
             onClick: () => handleProbe(cl.id)
           }
         ]
@@ -251,7 +248,7 @@ export const LoadBalancersPage: React.FC = () => {
       ? [
           {
             key: 'edit',
-            label: '编辑实例属性',
+            label: '编辑实例',
             onClick: () => {
               setEditCluster(cl)
               editForm.setFieldsValue({
@@ -265,7 +262,7 @@ export const LoadBalancersPage: React.FC = () => {
       : []),
     {
       key: 'topology',
-      label: '查看流量拓扑',
+      label: '流量拓扑',
       onClick: () => navigate(`/load-balancers/${cl.id}?tab=topology`)
     },
     ...(canDeleteLB
@@ -282,11 +279,24 @@ export const LoadBalancersPage: React.FC = () => {
   ]
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5">
-          <h1 className="m-0 text-[17px] font-semibold text-[#1d2129]">负载均衡实例</h1>
-          <SoftTag tone="blue">共 {allClusters.length} 个实例</SoftTag>
+        <div className="flex flex-wrap items-baseline gap-3">
+          <h1 className="pc-page-title">负载均衡实例</h1>
+          {allClusters.length > 0 && (
+            <span className="text-[12.5px] pc-text-muted">
+              共 <strong className="mono-num pc-text">{lbStats.total}</strong> 实例 · 节点{' '}
+              <strong className="mono-num pc-text-success">
+                {lbStats.onlineNodes}/{lbStats.totalNodes}
+              </strong>{' '}
+              在线 · <strong className="mono-num pc-text">{lbStats.totalListeners}</strong> 监听 /{' '}
+              <strong className="mono-num pc-text">{lbStats.totalPools}</strong> 后端组 · 吞吐{' '}
+              <strong className="mono-num pc-text">
+                {(lbStats.totalIn + lbStats.totalOut).toFixed(1)} Mbps
+              </strong>{' '}
+              (<span className="mono-num">{lbStats.totalConns}</span> 连接)
+            </span>
+          )}
         </div>
         <Space size={8}>
           {canManageNode && allClusters.length > 0 && (
@@ -314,105 +324,13 @@ export const LoadBalancersPage: React.FC = () => {
         </Space>
       </div>
 
-      {allClusters.length > 0 && (
-        <div className="alb-kpi-grid">
-          <div className="alb-kpi-card">
-            <div className="alb-kpi-top">
-              <span>纳管实例总数</span>
-              <SoftTag tone="blue">双引擎统一</SoftTag>
-            </div>
-            <div className="alb-kpi-val mono-num">
-              {lbStats.total}
-              <span className="text-[12px] font-normal text-[#86909c]">个实例</span>
-            </div>
-            <div className="alb-kpi-sub">
-              <span>
-                HAProxy <strong className="mono-num text-[#1d2129]">{lbStats.hapCount}</strong>
-              </span>
-              <span>
-                Nginx <strong className="mono-num text-[#1d2129]">{lbStats.ngxCount}</strong>
-              </span>
-            </div>
-          </div>
-
-          <div className="alb-kpi-card">
-            <div className="alb-kpi-top">
-              <span>高可用节点在线</span>
-              <SoftTag
-                tone={
-                  lbStats.totalNodes > 0 && lbStats.onlineNodes === lbStats.totalNodes
-                    ? 'green'
-                    : 'amber'
-                }
-              >
-                {lbStats.failoverCount > 0 ? '存在备机接管' : 'HA 正常'}
-              </SoftTag>
-            </div>
-            <div className="alb-kpi-val mono-num text-[#009a29]">
-              {lbStats.onlineNodes}
-              <span className="text-[12px] font-normal text-[#86909c]">
-                / {lbStats.totalNodes} 节点在线
-              </span>
-            </div>
-            <div className="alb-kpi-sub">
-              <span>
-                Keepalived VIP 实例{' '}
-                <strong className="mono-num text-[#1d2129]">{lbStats.haCount}</strong>
-              </span>
-            </div>
-          </div>
-
-          <div className="alb-kpi-card">
-            <div className="alb-kpi-top">
-              <span>转发规则规模</span>
-              <SoftTag tone="purple">L4 / L7</SoftTag>
-            </div>
-            <div className="alb-kpi-val mono-num">
-              {lbStats.totalListeners}
-              <span className="text-[12px] font-normal text-[#86909c]">
-                监听 · {lbStats.totalPools} 服务器组
-              </span>
-            </div>
-            <div className="alb-kpi-sub">
-              <span>变更自动校验并零中断热加载</span>
-            </div>
-          </div>
-
-          <div className="alb-kpi-card">
-            <div className="alb-kpi-top">
-              <span>实时总吞吐 / 并发</span>
-              <SoftTag tone="slate">实时采样</SoftTag>
-            </div>
-            <div className="alb-kpi-val mono-num">
-              {(lbStats.totalIn + lbStats.totalOut).toFixed(1)}
-              <span className="text-[12px] font-normal text-[#86909c]">
-                Mbps · {lbStats.totalConns} 连接
-              </span>
-            </div>
-            <div className="alb-kpi-sub">
-              <span>
-                入站 <strong className="mono-num text-[#009a29]">{lbStats.totalIn.toFixed(1)}M</strong>
-              </span>
-              <span>
-                出站 <strong className="mono-num text-[#1d2129]">{lbStats.totalOut.toFixed(1)}M</strong>
-              </span>
-            </div>
-          </div>
+      {loading && allClusters.length === 0 ? (
+        <div className="flex min-h-[240px] items-center justify-center">
+          <Spin />
         </div>
-      )}
-
-      {allClusters.length === 0 && !loading ? (
+      ) : allClusters.length === 0 ? (
         <div className="sky-panel flex flex-col items-center justify-center px-6 py-24 text-center">
-          <svg width="42" height="42" viewBox="0 0 24 24" fill="none" className="mb-3 opacity-60">
-            <rect x="3" y="4" width="18" height="6" rx="1.5" stroke="#0068ff" strokeWidth="1.5" />
-            <rect x="3" y="14" width="18" height="6" rx="1.5" stroke="#64748b" strokeWidth="1.5" />
-            <circle cx="7" cy="7" r="1" fill="#0068ff" />
-            <circle cx="7" cy="17" r="1" fill="#64748b" />
-          </svg>
-          <div className="text-[14px] font-semibold text-[#181d28]">暂无纳管的负载均衡实例</div>
-          <div className="mb-5 mt-1.5 text-[12px] text-[#6b778c]">
-            点击下方按钮添加你的 HAProxy 或 Nginx 实例，接入节点后自动发现存量配置与高可用 VIP。
-          </div>
+          <div className="mb-4 text-[15px] font-semibold pc-text">暂无负载均衡实例</div>
           {canCreateLB && (
             <Button
               type="primary"
@@ -422,13 +340,14 @@ export const LoadBalancersPage: React.FC = () => {
                 setCreateOpen(true)
               }}
             >
-              新建负载均衡实例
+              新建实例
             </Button>
           )}
         </div>
       ) : (
-        <div className="sky-panel overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#eef1f6] px-4 py-3">
+        <div className="space-y-3.5">
+          {/* Filter Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="alb-seg-group">
                 <button
@@ -436,7 +355,7 @@ export const LoadBalancersPage: React.FC = () => {
                   className={`alb-seg-btn ${engineTab === 'all' ? 'active' : ''}`}
                   onClick={() => setEngineTab('all')}
                 >
-                  全部实例 ({lbStats.total})
+                  全部 ({lbStats.total})
                 </button>
                 <button
                   type="button"
@@ -453,6 +372,7 @@ export const LoadBalancersPage: React.FC = () => {
                   Nginx ({lbStats.ngxCount})
                 </button>
               </div>
+
               {groups.length > 0 && (
                 <Select
                   size="middle"
@@ -467,11 +387,11 @@ export const LoadBalancersPage: React.FC = () => {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2">
               <Input
                 size="middle"
                 style={{ width: 200 }}
-                prefix={<SearchOutlined style={{ color: '#86909c' }} />}
+                prefix={<SearchOutlined className="pc-text-muted" />}
                 value={searchKeyword}
                 onChange={(e) => setSearchKeyword(e.target.value)}
                 allowClear
@@ -485,215 +405,218 @@ export const LoadBalancersPage: React.FC = () => {
             </div>
           </div>
 
-          <Table<LBClusterItem>
-            rowKey="id"
-            loading={loading}
-            scroll={{ x: 'max-content' }}
-            dataSource={filteredClusters}
-            pagination={{ pageSize: 15, showSizeChanger: false }}
-            columns={[
-              {
-                title: '实例名称 / 引擎',
-                render: (_, r) => (
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <Link
-                        to={`/load-balancers/${r.id}?tab=listeners`}
-                        className="font-semibold text-[#0064c8] hover:underline"
-                      >
-                        {r.name}
-                      </Link>
-                      <SoftTag
-                        tone={r.engine === 'nginx' ? 'green' : 'blue'}
-                        className="mono-num"
-                      >
-                        {r.detected_engine_version || (r.engine === 'haproxy' ? 'HAProxy' : 'Nginx')}
-                      </SoftTag>
-                    </div>
-                    {(r.environment || r.keepalived_enabled) && (
-                      <div className="mt-0.5 text-[11px] text-[#86909c]">
-                        {[r.environment, r.keepalived_enabled ? `Keepalived VRID ${r.vrrp_router_id}` : '']
-                          .filter(Boolean)
-                          .join(' · ')}
+          {/* Precision Cloud HA Cluster Cards */}
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            {filteredClusters.map((cl) => {
+              const m = instMetrics[String(cl.id)]
+              const inM = m ? m.in_mbps : 0
+              const outM = m ? m.out_mbps : 0
+              const qps = m ? m.qps : 0
+              const conns = m
+                ? m.active_conns
+                : cl.nodes.reduce((s, n) => s + (n.active_conns || 0), 0)
+              const allOnline = cl.node_count > 0 && cl.online_node_count === cl.node_count
+
+              return (
+                <div key={cl.id} className="pc-cluster-card flex flex-col justify-between gap-4">
+                  {/* Top Row: Name + Engine + VIP + Status */}
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          to={`/load-balancers/${cl.id}?tab=listeners`}
+                          className="text-[16px] font-bold pc-text hover:underline"
+                        >
+                          {cl.name}
+                        </Link>
+                        <SoftTag
+                          tone={cl.engine === 'nginx' ? 'green' : 'blue'}
+                          className="mono-num"
+                        >
+                          {cl.detected_engine_version ||
+                            (cl.engine === 'haproxy' ? 'HAProxy' : 'Nginx')}
+                        </SoftTag>
+                        {cl.environment && <SoftTag tone="slate">{cl.environment}</SoftTag>}
+                        {cl.vip_failover_active && <SoftTag tone="amber">备机接管</SoftTag>}
                       </div>
-                    )}
-                  </div>
-                )
-              },
-              {
-                title: '服务地址 (VIP)',
-                width: 158,
-                render: (_, r) =>
-                  r.keepalived_enabled && r.vip_address ? (
-                    <div className="whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
-                        <span className="mono-num font-semibold text-[#1d2129]">
-                          {r.vip_address}/{r.vip_cidr}
-                        </span>
-                        {r.vip_failover_active && (
-                          <SoftTag tone="amber">备机接管</SoftTag>
+
+                      <div className="mono-num mt-1.5 flex flex-wrap items-center gap-3 text-[12.5px] pc-text-muted">
+                        {cl.keepalived_enabled && cl.vip_address ? (
+                          <>
+                            <span>
+                              VIP{' '}
+                              <strong className="pc-text">
+                                {cl.vip_address}/{cl.vip_cidr}
+                              </strong>
+                            </span>
+                            <span>VRID {cl.vrrp_router_id}</span>
+                          </>
+                        ) : cl.nodes.length > 0 ? (
+                          <span>
+                            入口 <strong className="pc-text">{cl.nodes[0].address}</strong>
+                          </span>
+                        ) : (
+                          <span>待接入节点</span>
                         )}
                       </div>
-                      <div className="mono-num mt-0.5 text-[11px] text-[#86909c]">
-                        {r.vip_holder_node ? `承载：${r.vip_holder_node}` : 'VIP 未挂载'}
+                    </div>
+
+                    <div className="flex items-center gap-2.5">
+                      <SkylineStatus
+                        status={cl.node_count === 0 ? 'unknown' : allOnline ? 'online' : 'offline'}
+                        text={
+                          cl.node_count === 0
+                            ? '待接入'
+                            : `${cl.online_node_count}/${cl.node_count} 在线`
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  {/* Active / Standby Node Tiles */}
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {cl.nodes.length === 0 ? (
+                      <div className="pc-node-tile sm:col-span-2">
+                        <span className="text-[12.5px] pc-text-muted">暂无计算节点</span>
+                        <Button
+                          size="small"
+                          type="link"
+                          style={{ padding: 0 }}
+                          onClick={() => navigate(`/load-balancers/${cl.id}?tab=nodes`)}
+                        >
+                          接入节点
+                        </Button>
                       </div>
+                    ) : (
+                      cl.nodes.map((node) => (
+                        <div
+                          key={node.id}
+                          className={`pc-node-tile ${node.vip_holder ? 'is-vip' : ''}`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`alb-dot ${
+                                  node.status === 'online' ? 'alb-dot-green' : 'alb-dot-red'
+                                }`}
+                              />
+                              <span className="mono-num truncate text-[13px] font-semibold pc-text">
+                                {node.name}
+                              </span>
+                              {cl.keepalived_enabled && cl.vip_address ? (
+                                node.vip_holder ? (
+                                  <SoftTag tone="blue">主节点</SoftTag>
+                                ) : node.role === 'master' ? (
+                                  <SoftTag tone="amber">未挂载</SoftTag>
+                                ) : (
+                                  <SoftTag tone="slate">备节点</SoftTag>
+                                )
+                              ) : (
+                                <SoftTag tone="slate">独立节点</SoftTag>
+                              )}
+                            </div>
+                            <div className="mono-num mt-1 text-[11.5px] pc-text-muted">
+                              {node.name !== node.address
+                                ? [node.address, node.engine_version].filter(Boolean).join(' · ')
+                                : node.engine_version || '-'}
+                            </div>
+                          </div>
+
+                          <div className="mono-num shrink-0 text-right">
+                            <div className="text-[13px] font-semibold pc-text">
+                              {node.active_conns || 0}
+                            </div>
+                            <div className="text-[11px] pc-text-muted">连接</div>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {/* Bottom Stats & Action Row */}
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2.5 pt-3"
+                    style={{ borderTop: '1px solid var(--pc-border-subtle)' }}
+                  >
+                    <div className="mono-num flex flex-wrap items-center gap-3 text-[12px] pc-text-muted">
+                      <Link
+                        to={`/load-balancers/${cl.id}?tab=listeners`}
+                        className="cloud-flow-node hover:underline"
+                      >
+                        {cl.listener_count} 监听
+                      </Link>
+                      <Link
+                        to={`/load-balancers/${cl.id}?tab=pools`}
+                        className="cloud-flow-node hover:underline"
+                      >
+                        {cl.pool_count} 后端组
+                      </Link>
+                      <span>
+                        <span className="pc-text-success">{inM.toFixed(1)}M</span> /{' '}
+                        <strong className="pc-text">{outM.toFixed(1)}M</strong>
+                      </span>
+                      <span>
+                        {qps}/s · {conns}
+                      </span>
                     </div>
-                  ) : r.nodes.length > 0 ? (
-                    <div>
-                      <div className="mono-num font-semibold text-[#1d2129]">{r.nodes[0].address}</div>
-                      <div className="mt-0.5 text-[11px] text-[#86909c]">节点直连</div>
-                    </div>
-                  ) : (
-                    <span className="text-[#86909c]">待接入节点</span>
-                  )
-              },
-              {
-                title: '高可用节点',
-                width: 118,
-                render: (_, r) => {
-                  const pct =
-                    r.node_count > 0 ? Math.round((r.online_node_count / r.node_count) * 100) : 0
-                  const fillClass = pct === 100 ? '' : pct > 0 ? 'warn' : 'err'
-                  return (
+
                     <div className="whitespace-nowrap">
-                      <span className="cloud-health-track">
-                        <span
-                          className={`cloud-health-fill ${fillClass}`}
-                          style={{ display: 'block', width: `${pct}%` }}
-                        />
-                      </span>
-                      <span className="mono-num text-[12px]">
-                        {r.online_node_count}/{r.node_count} 在线
-                      </span>
-                    </div>
-                  )
-                }
-              },
-              {
-                title: '流量链路',
-                width: 162,
-                render: (_, r) => (
-                  <div className="cloud-flow-chain mono-num">
-                    <Link
-                      to={`/load-balancers/${r.id}?tab=listeners`}
-                      className="cloud-flow-node hover:border-[#0064c8] hover:text-[#0064c8]"
-                    >
-                      {r.listener_count} 监听
-                    </Link>
-                    <span className="text-[#9aa5b5]">→</span>
-                    <Link
-                      to={`/load-balancers/${r.id}?tab=pools`}
-                      className="cloud-flow-node hover:border-[#0064c8] hover:text-[#0064c8]"
-                    >
-                      {r.pool_count} 后端组
-                    </Link>
-                  </div>
-                )
-              },
-              {
-                title: '入 / 出带宽',
-                width: 112,
-                render: (_, r) => {
-                  const m = instMetrics[String(r.id)]
-                  const inM = m ? m.in_mbps : 0
-                  const outM = m ? m.out_mbps : 0
-                  return (
-                    <span className="mono-num whitespace-nowrap">
-                      <span className="text-[#009a29]">{inM.toFixed(1)}M</span>
-                      {' / '}
-                      <span className="font-semibold">{outM.toFixed(1)}M</span>
-                    </span>
-                  )
-                }
-              },
-              {
-                title: 'QPS / 并发',
-                width: 96,
-                render: (_, r) => {
-                  const m = instMetrics[String(r.id)]
-                  const qps = m ? m.qps : 0
-                  const conns = m
-                    ? m.active_conns
-                    : r.nodes.reduce((s, n) => s + (n.active_conns || 0), 0)
-                  return (
-                    <span className="mono-num whitespace-nowrap">
-                      {qps}/s · {conns}
-                    </span>
-                  )
-                }
-              },
-              {
-                title: '波形',
-                width: 72,
-                render: (_, r) => {
-                  const m = instMetrics[String(r.id)]
-                  return <SparklineSvg values={m?.spark || [0, 0]} width={58} height={20} />
-                }
-              },
-              {
-                title: '操作',
-                width: 196,
-                align: 'right',
-                render: (_, r) => (
-                  <div className="whitespace-nowrap">
-                    <Button
-                      type="link"
-                      size="small"
-                      style={{ padding: 0 }}
-                      onClick={() => navigate(`/monitor?cluster_id=${r.id}`)}
-                    >
-                      监控
-                    </Button>
-                    <span className="ali-sep">|</span>
-                    <Button
-                      type="link"
-                      size="small"
-                      style={{ padding: 0 }}
-                      onClick={() => navigate(`/load-balancers/${r.id}?tab=listeners`)}
-                    >
-                      监听
-                    </Button>
-                    <span className="ali-sep">|</span>
-                    <Button
-                      type="link"
-                      size="small"
-                      style={{ padding: 0 }}
-                      onClick={() => navigate(`/load-balancers/${r.id}?tab=pools`)}
-                    >
-                      后端组
-                    </Button>
-                    <span className="ali-sep">|</span>
-                    <Dropdown menu={{ items: buildMoreMenu(r) }} trigger={['click']}>
-                      <Button type="link" size="small" style={{ padding: 0 }}>
-                        更多 <DownOutlined style={{ fontSize: 10 }} />
+                      <Button
+                        type="link"
+                        size="small"
+                        style={{ padding: 0 }}
+                        onClick={() => navigate(`/monitor?cluster_id=${cl.id}`)}
+                      >
+                        监控
                       </Button>
-                    </Dropdown>
+                      <span className="ali-sep">|</span>
+                      <Button
+                        type="link"
+                        size="small"
+                        style={{ padding: 0 }}
+                        onClick={() => navigate(`/load-balancers/${cl.id}?tab=listeners`)}
+                      >
+                        监听
+                      </Button>
+                      <span className="ali-sep">|</span>
+                      <Button
+                        type="link"
+                        size="small"
+                        style={{ padding: 0 }}
+                        onClick={() => navigate(`/load-balancers/${cl.id}?tab=pools`)}
+                      >
+                        后端组
+                      </Button>
+                      <span className="ali-sep">|</span>
+                      <Dropdown menu={{ items: buildMoreMenu(cl) }} trigger={['click']}>
+                        <Button type="link" size="small" style={{ padding: 0 }}>
+                          更多 <DownOutlined style={{ fontSize: 10 }} />
+                        </Button>
+                      </Dropdown>
+                    </div>
                   </div>
-                )
-              }
-            ]}
-          />
+                </div>
+              )
+            })}
+          </div>
         </div>
       )}
 
-      {/* Single-Step Clean Creation Modal (VIP auto-detected on node onboarding) */}
+      {/* Create Instance Modal */}
       <Modal
         title="新建负载均衡实例"
-        width={480}
+        width={460}
         open={createOpen}
         onCancel={() => setCreateOpen(false)}
         onOk={handleCreateFinish}
         confirmLoading={creating}
-        okText="确认创建"
+        okText="创建"
         cancelText="取消"
       >
         <Form
           form={createForm}
           layout="vertical"
-          initialValues={{
-            engine: 'haproxy',
-            environment: ''
-          }}
+          initialValues={{ engine: 'haproxy', environment: '' }}
           style={{ paddingTop: 8 }}
         >
           <div className="grid grid-cols-2 gap-x-4">
@@ -704,11 +627,11 @@ export const LoadBalancersPage: React.FC = () => {
             >
               <Input />
             </Form.Item>
-            <Form.Item label="自定义分组（选填）" name="environment">
+            <Form.Item label="分组" name="environment">
               <Input />
             </Form.Item>
           </div>
-          <Form.Item label="负载均衡引擎" name="engine" rules={[{ required: true }]}>
+          <Form.Item label="引擎" name="engine" rules={[{ required: true }]}>
             <Select
               options={[
                 { value: 'haproxy', label: 'HAProxy' },
@@ -716,23 +639,23 @@ export const LoadBalancersPage: React.FC = () => {
               ]}
             />
           </Form.Item>
-          <Form.Item label="备注说明" name="description" style={{ marginBottom: 0 }}>
+          <Form.Item label="备注" name="description" style={{ marginBottom: 0 }}>
             <Input />
           </Form.Item>
         </Form>
       </Modal>
 
-      {/* Edit Cluster Drawer with clean bottom footer */}
+      {/* Edit Instance Drawer */}
       <Drawer
         title={editCluster ? `编辑实例：${editCluster.name}` : '编辑实例'}
-        width={460}
+        width={440}
         open={editCluster !== null}
         onClose={() => setEditCluster(null)}
         footer={
           <Space>
             <Button onClick={() => setEditCluster(null)}>取消</Button>
             <Button type="primary" onClick={() => editForm.submit()}>
-              保存修改
+              保存
             </Button>
           </Space>
         }
@@ -742,11 +665,11 @@ export const LoadBalancersPage: React.FC = () => {
             <Form.Item label="实例名称" name="name" rules={[{ required: true }]}>
               <Input />
             </Form.Item>
-            <Form.Item label="自定义分组（选填）" name="environment">
+            <Form.Item label="分组" name="environment">
               <Input />
             </Form.Item>
           </div>
-          <Form.Item label="备注说明" name="description">
+          <Form.Item label="备注" name="description">
             <Input />
           </Form.Item>
         </Form>

@@ -25,15 +25,19 @@ import {
   InlineDotStatus,
   PoolHealthChip,
   ProtocolTag,
-  SoftTag,
   formatForwardRule,
   getPoolHealthStats,
   resolveDisplayEndpointHost
 } from '../components/skyline/CloudBadges'
-import { BackendHealthBadge, WeightStepper } from '../components/skyline/WeightStepper'
+import { BackendDispatchPanel } from '../components/skyline/BackendDispatchPanel'
 import { useAuth } from '../context/AuthContext'
 import { useCluster } from '../context/ClusterContext'
-import type { BackendServerItem, ListenerRouteItem, SSLCertificateItem, UpstreamPoolItem } from '../types'
+import type {
+  BackendServerItem,
+  ListenerRouteItem,
+  SSLCertificateItem,
+  UpstreamPoolItem
+} from '../types'
 
 export const ListenersPage: React.FC = () => {
   const { message } = AntdApp.useApp()
@@ -57,7 +61,6 @@ export const ListenersPage: React.FC = () => {
   const [keyword, setKeyword] = useState('')
   const [inspectPoolId, setInspectPoolId] = useState<number | null>(null)
 
-  // Create / Edit Drawer
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [editing, setEditing] = useState<ListenerRouteItem | null>(null)
   const [saving, setSaving] = useState(false)
@@ -102,15 +105,12 @@ export const ListenersPage: React.FC = () => {
 
   const stats = useMemo(() => {
     const total = scopedListeners.length
-    const l7 = scopedListeners.filter((x) => x.protocol !== 'tcp').length
-    const l4 = total - l7
     const enabledCount = scopedListeners.filter((x) => x.enabled).length
     const disabledCount = total - enabledCount
 
     let healthyMembers = 0
     let totalMembers = 0
     let abnormalListeners = 0
-    let healthyListeners = 0
     const countedPoolIds = new Set<number>()
 
     scopedListeners.forEach((lr) => {
@@ -123,31 +123,22 @@ export const ListenersPage: React.FC = () => {
       }
       if (h.total > 0 && h.healthy < h.total) {
         abnormalListeners += 1
-      } else {
-        healthyListeners += 1
       }
     })
 
     const vips = clusters
       .map((c) => (c.keepalived_enabled && c.vip_address ? c.vip_address : c.nodes[0]?.address || ''))
       .filter(Boolean)
-    const allHoldersOnline = clusters.every(
-      (c) => !c.keepalived_enabled || Boolean(c.vip_holder_node)
-    )
 
     return {
       total,
-      l7,
-      l4,
       enabledCount,
       disabledCount,
       enablePct: total > 0 ? Math.round((enabledCount / total) * 100) : 100,
       healthyMembers,
       totalMembers,
       abnormalListeners,
-      healthyListeners,
       vips,
-      allHoldersOnline,
       httpCount: scopedListeners.filter((x) => x.protocol === 'http').length,
       httpsCount: scopedListeners.filter((x) => x.protocol === 'https').length,
       tcpCount: scopedListeners.filter((x) => x.protocol === 'tcp').length
@@ -182,7 +173,7 @@ export const ListenersPage: React.FC = () => {
     if (applyRes.applied) {
       message.success(applyRes.message || fallbackOk)
     } else if (applyRes.status === 'failed') {
-      message.error(applyRes.message || '节点热加载失败')
+      message.error(applyRes.message || '热加载失败')
     } else {
       message.info(applyRes.message || fallbackOk)
     }
@@ -191,13 +182,13 @@ export const ListenersPage: React.FC = () => {
   const handleSyncAllClusters = async () => {
     const withNodes = allClusters.filter((c) => c.node_count > 0)
     if (withNodes.length === 0) {
-      message.warning('暂无已接入节点的实例可同步')
+      message.warning('暂无可同步实例')
       return
     }
     setSyncingAll(true)
     try {
       await Promise.all(withNodes.map((c) => api.post(`/clusters/${c.id}/sync-remote`)))
-      message.success('已完成全部实例节点存量监听同步')
+      message.success('同步完成')
       await Promise.all([loadAll(), refreshClusters()])
     } finally {
       setSyncingAll(false)
@@ -257,10 +248,10 @@ export const ListenersPage: React.FC = () => {
     try {
       if (editing) {
         const res = await api.put(`/routing/listeners/${editing.id}`, values)
-        notifyApplyResult('监听器已更新并热加载生效', res.data?.apply_result)
+        notifyApplyResult('已更新并生效', res.data?.apply_result)
       } else {
         const res = await api.post('/routing/listeners', values)
-        notifyApplyResult('监听器已创建并热加载生效', res.data?.apply_result)
+        notifyApplyResult('已创建并生效', res.data?.apply_result)
       }
       setDrawerOpen(false)
       await Promise.all([loadAll(), refreshClusters()])
@@ -280,7 +271,7 @@ export const ListenersPage: React.FC = () => {
       const cRes = await api.get<SSLCertificateItem[]>('/certificates')
       setCerts(cRes.data)
       form.setFieldsValue({ certificate_id: res.data.id })
-      message.success(`已一键签发并分发证书：${res.data.name}`)
+      message.success(`已签发证书：${res.data.name}`)
     } finally {
       setQuickIssuing(false)
     }
@@ -288,16 +279,13 @@ export const ListenersPage: React.FC = () => {
 
   const handleToggle = async (lr: ListenerRouteItem) => {
     const res = await api.put(`/routing/listeners/${lr.id}`, { enabled: !lr.enabled })
-    notifyApplyResult(
-      lr.enabled ? '监听器已停用并热加载生效' : '监听器已启用并热加载生效',
-      res.data?.apply_result
-    )
+    notifyApplyResult(lr.enabled ? '已停用' : '已启用', res.data?.apply_result)
     await loadAll()
   }
 
   const handleDelete = async (id: number) => {
     const res = await api.delete(`/routing/listeners/${id}`)
-    notifyApplyResult('监听器已删除并热加载生效', res.data?.apply_result)
+    notifyApplyResult('已删除', res.data?.apply_result)
     await Promise.all([loadAll(), refreshClusters()])
   }
 
@@ -306,7 +294,7 @@ export const ListenersPage: React.FC = () => {
     patch: { state?: 'ready' | 'drain' | 'maint'; weight?: number }
   ) => {
     await api.post(`/routing/servers/${srv.id}/runtime`, { ...patch, apply_live: true })
-    message.success(`已向 ${srv.name} 下发实时调控指令`)
+    message.success(`已更新 ${srv.name}`)
     await loadAll()
   }
 
@@ -318,12 +306,26 @@ export const ListenersPage: React.FC = () => {
   )
 
   return (
-    <div className="space-y-3.5">
-      {/* Header Bar */}
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5">
-          <h1 className="m-0 text-[17px] font-semibold text-[#1d2129]">监听管理</h1>
-          <SoftTag tone="blue">共 {stats.total} 条规则</SoftTag>
+        <div className="flex flex-wrap items-baseline gap-3">
+          <h1 className="pc-page-title">监听管理</h1>
+          <span className="text-[12.5px] pc-text-muted">
+            共 <strong className="mono-num pc-text">{stats.total}</strong> 条 · 运行中{' '}
+            <strong className="mono-num pc-text-success">{stats.enabledCount}</strong> · 后端健康{' '}
+            <strong
+              className={`mono-num ${stats.abnormalListeners > 0 ? 'pc-text-danger' : 'pc-text-success'}`}
+            >
+              {stats.healthyMembers}/{stats.totalMembers}
+            </strong>
+            {stats.vips.length > 0 && (
+              <>
+                {' '}
+                · VIP{' '}
+                <span className="mono-num pc-text-sec">{stats.vips.slice(0, 2).join(' / ')}</span>
+              </>
+            )}
+          </span>
         </div>
         <Space size={8}>
           {canManageNode && allClusters.some((c) => c.node_count > 0) && (
@@ -333,7 +335,7 @@ export const ListenersPage: React.FC = () => {
               loading={syncingAll}
               onClick={handleSyncAllClusters}
             >
-              同步节点存量监听
+              同步存量监听
             </Button>
           )}
           {canWrite && clusters.length > 0 && (
@@ -344,109 +346,9 @@ export const ListenersPage: React.FC = () => {
         </Space>
       </div>
 
-      {/* Scheme A: 4 Clean KPI Cards */}
-      <div className="alb-kpi-grid">
-        <div className="alb-kpi-card">
-          <div className="alb-kpi-top">
-            <span>全部监听器</span>
-            <SoftTag tone="blue">{clusters.length} 个实例</SoftTag>
-          </div>
-          <div className="alb-kpi-val mono-num">
-            {stats.total}
-            <span className="text-[12px] font-normal text-[#86909c]">条规则</span>
-          </div>
-          <div className="alb-kpi-sub">
-            <span>
-              七层 HTTP/HTTPS <strong className="mono-num text-[#1d2129]">{stats.l7}</strong>
-            </span>
-            <span>
-              四层 TCP <strong className="mono-num text-[#1d2129]">{stats.l4}</strong>
-            </span>
-          </div>
-        </div>
-
-        <div className="alb-kpi-card">
-          <div className="alb-kpi-top">
-            <span>运行状态</span>
-            <SoftTag tone={stats.disabledCount === 0 ? 'green' : 'amber'}>
-              {stats.enablePct}% 启用
-            </SoftTag>
-          </div>
-          <div className="alb-kpi-val mono-num text-[#009a29]">
-            {stats.enabledCount}
-            <span className="text-[12px] font-normal text-[#86909c]">/ {stats.total} 运行中</span>
-          </div>
-          <div className="alb-kpi-sub">
-            <span>
-              已停用 <strong className="mono-num text-[#1d2129]">{stats.disabledCount}</strong>
-            </span>
-            <span>
-              启用率 <strong className="mono-num text-[#1d2129]">{stats.enablePct}%</strong>
-            </span>
-          </div>
-        </div>
-
-        <div className="alb-kpi-card">
-          <div className="alb-kpi-top">
-            <span>关联后端健康率</span>
-            <SoftTag tone={stats.abnormalListeners > 0 ? 'amber' : 'green'}>
-              {stats.abnormalListeners > 0 ? '需关注' : '全部健康'}
-            </SoftTag>
-          </div>
-          <div className="alb-kpi-val mono-num">
-            {stats.healthyMembers}
-            <span className="text-[12px] font-normal text-[#86909c]">
-              / {stats.totalMembers} 成员健康
-            </span>
-          </div>
-          <div className="alb-kpi-sub">
-            <span className={stats.abnormalListeners > 0 ? 'text-[#cb2634]' : ''}>
-              异常监听 <strong className="mono-num">{stats.abnormalListeners}</strong> 条
-            </span>
-            <span>
-              健康监听 <strong className="mono-num text-[#1d2129]">{stats.healthyListeners}</strong> 条
-            </span>
-          </div>
-        </div>
-
-        <div className="alb-kpi-card">
-          <div className="alb-kpi-top">
-            <span>暴露服务入口 (VIP)</span>
-            <SoftTag tone="slate">
-              {clusters.some((c) => c.keepalived_enabled) ? 'Keepalived HA' : '节点直连'}
-            </SoftTag>
-          </div>
-          <div
-            className="alb-kpi-val mono-num flex-wrap"
-            style={{ fontSize: 13, lineHeight: 1.45, paddingTop: 2, gap: '4px 8px' }}
-            title={stats.vips.join(' · ')}
-          >
-            {stats.vips.length > 0 ? (
-              stats.vips.slice(0, 2).map((ip, idx) => (
-                <span key={ip} className="whitespace-nowrap">
-                  {idx > 0 && <span className="mr-2 text-[#c9cdd4]">/</span>}
-                  {ip}
-                </span>
-              ))
-            ) : (
-              <span>暂无入口</span>
-            )}
-          </div>
-          <div className="alb-kpi-sub">
-            <span>
-              {stats.vips.length > 2
-                ? `共 ${stats.vips.length} 个服务地址`
-                : stats.allHoldersOnline
-                ? '主节点均在线承载'
-                : '存在未挂载 VIP 的实例'}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Panel: Segmented Filter Toolbar + Clean Data-Flow Table */}
+      {/* Main Panel */}
       <div className="sky-panel overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#eef1f6] px-4 py-3">
+        <div className="pc-toolbar-bar">
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="alb-seg-group">
               <button
@@ -454,7 +356,7 @@ export const ListenersPage: React.FC = () => {
                 className={`alb-seg-btn ${clusterTab === 'all' ? 'active' : ''}`}
                 onClick={() => setClusterTab('all')}
               >
-                全部实例 ({stats.total})
+                全部 ({stats.total})
               </button>
               {clusters.map((cl) => {
                 const cnt = scopedListeners.filter((x) => x.cluster_id === cl.id).length
@@ -507,7 +409,7 @@ export const ListenersPage: React.FC = () => {
             <Input
               size="middle"
               style={{ width: 200 }}
-              prefix={<SearchOutlined style={{ color: '#86909c' }} />}
+              prefix={<SearchOutlined className="pc-text-muted" />}
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               allowClear
@@ -524,19 +426,20 @@ export const ListenersPage: React.FC = () => {
         <Table<ListenerRouteItem>
           rowKey="id"
           loading={loading}
-          scroll={{ x: 'max-content' }}
+          tableLayout="fixed"
           dataSource={filtered}
           pagination={{ pageSize: 15, showSizeChanger: false }}
           columns={[
             {
               title: '监听名称',
               dataIndex: 'name',
+              width: '14.5%',
               ellipsis: true,
-              render: (v: string) => <span className="font-semibold text-[#1d2129]">{v}</span>
+              render: (v: string) => <span className="font-semibold pc-text">{v}</span>
             },
             {
-              title: '协议与监听端口',
-              width: 212,
+              title: '协议与监听端点',
+              width: '21.5%',
               render: (_, r) => {
                 const cl = clusterMap[r.cluster_id]
                 const host = resolveDisplayEndpointHost(
@@ -545,12 +448,12 @@ export const ListenersPage: React.FC = () => {
                   cl?.nodes[0]?.address
                 )
                 return (
-                  <div className="flex items-center gap-1.5 whitespace-nowrap">
+                  <div className="flex items-center gap-2 whitespace-nowrap">
                     <ProtocolTag protocol={r.protocol} />
-                    <span className="mono-num text-[12.5px] font-bold text-[#1d2129]">
-                      :{r.bind_port}
+                    <span className="mono-num text-[12.5px] pc-text-sec">
+                      {host}
+                      <strong className="font-bold pc-text">:{r.bind_port}</strong>
                     </span>
-                    <span className="mono-num text-[11px] text-[#86909c]">{host}</span>
                   </div>
                 )
               }
@@ -558,35 +461,39 @@ export const ListenersPage: React.FC = () => {
             {
               title: '所属实例',
               dataIndex: 'cluster_id',
-              width: 96,
+              width: '9%',
+              ellipsis: true,
               render: (cid: number) => {
                 const cl = clusterMap[cid]
-                if (!cl) return <span className="text-[#86909c]">-</span>
+                if (!cl) return <span className="pc-text-faint">-</span>
+                const engineLabel = cl.engine === 'haproxy' ? 'HAProxy' : 'Nginx'
+                const showEngineSub = cl.name.trim().toLowerCase() !== engineLabel.toLowerCase()
                 return (
                   <div className="leading-tight whitespace-nowrap">
                     <Link
                       to={`/load-balancers/${cid}?tab=listeners`}
-                      className="font-medium text-[#0064c8] hover:underline"
+                      className="font-semibold pc-text-brand hover:underline"
                     >
                       {cl.name}
                     </Link>
-                    <div className="mt-0.5 text-[10.5px] text-[#86909c]">
-                      {cl.engine === 'haproxy' ? 'HAProxy' : 'Nginx'}
-                    </div>
+                    {showEngineSub && (
+                      <div className="mt-0.5 text-[11px] pc-text-muted">{engineLabel}</div>
+                    )}
                   </div>
                 )
               }
             },
             {
               title: '转发规则',
-              width: 118,
+              width: '11%',
               ellipsis: true,
               render: (_, r) => {
                 const rule = formatForwardRule(r.protocol, r.domains, r.path_prefix)
                 return (
                   <span
-                    className={`text-[12px] ${
-                      rule.isCustom ? 'mono-num font-medium text-[#1d2129]' : 'text-[#86909c]'
+                    title={rule.text}
+                    className={`text-[12.5px] ${
+                      rule.isCustom ? 'mono-num font-medium pc-text' : 'pc-text-sec'
                     }`}
                   >
                     {rule.text}
@@ -597,10 +504,10 @@ export const ListenersPage: React.FC = () => {
             {
               title: '目标后端组',
               dataIndex: 'default_pool_id',
-              width: 192,
+              width: '19%',
               render: (pid: number | null) => {
                 const pool = pid ? poolMap[pid] : undefined
-                if (!pool) return <span className="text-[#86909c]">未关联</span>
+                if (!pool) return <span className="pc-text-faint">-</span>
                 const h = getPoolHealthStats(pool)
                 return (
                   <PoolHealthChip
@@ -614,12 +521,12 @@ export const ListenersPage: React.FC = () => {
             },
             {
               title: '状态',
-              width: 78,
+              width: '9%',
               render: (_, r) => <InlineDotStatus active={r.enabled} />
             },
             {
               title: '操作',
-              width: 132,
+              width: '16%',
               align: 'right',
               render: (_, r) => (
                 <div className="whitespace-nowrap">
@@ -635,13 +542,13 @@ export const ListenersPage: React.FC = () => {
                       </Button>
                       <span className="ali-sep">|</span>
                       <Popconfirm
-                        title={r.enabled ? '确认停用此监听器并热加载生效？' : '确认启用此监听器？'}
+                        title={r.enabled ? '确认停用？' : '确认启用？'}
                         onConfirm={() => handleToggle(r)}
                       >
                         <Button
                           type="link"
                           size="small"
-                          style={{ padding: 0, color: '#4e5969' }}
+                          style={{ padding: 0, color: 'var(--pc-text-secondary)' }}
                         >
                           {r.enabled ? '停用' : '启用'}
                         </Button>
@@ -650,7 +557,7 @@ export const ListenersPage: React.FC = () => {
                   )}
                   {canWrite && canDelete && <span className="ali-sep">|</span>}
                   {canDelete && (
-                    <Popconfirm title="确认删除此监听器？" onConfirm={() => handleDelete(r.id)}>
+                    <Popconfirm title="确认删除？" onConfirm={() => handleDelete(r.id)}>
                       <Button type="link" size="small" danger style={{ padding: 0 }}>
                         删除
                       </Button>
@@ -665,7 +572,7 @@ export const ListenersPage: React.FC = () => {
 
       {/* Create / Edit Listener Drawer */}
       <Drawer
-        title={editing ? `编辑监听器：${editing.name}` : '创建监听规则'}
+        title={editing ? `编辑监听：${editing.name}` : '创建监听'}
         width={520}
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
@@ -673,28 +580,29 @@ export const ListenersPage: React.FC = () => {
           <Space>
             <Button onClick={() => setDrawerOpen(false)}>取消</Button>
             <Button type="primary" loading={saving} onClick={() => form.submit()}>
-              {editing ? '保存并热加载' : '确认创建并热加载'}
+              {editing ? '保存' : '创建'}
             </Button>
           </Space>
         }
       >
         <Form form={form} layout="vertical" onFinish={handleSave}>
-          <Form.Item label="所属负载均衡实例" name="cluster_id" rules={[{ required: true }]}>
+          <Form.Item label="所属实例" name="cluster_id" rules={[{ required: true }]}>
             <Select
               disabled={Boolean(editing)}
               onChange={(cid) => {
                 const cl = clusterMap[cid]
                 const clPools = pools.filter((p) => p.cluster_id === cid)
                 form.setFieldsValue({
-                  bind_address: cl?.keepalived_enabled && cl?.vip_address ? cl.vip_address : '0.0.0.0',
+                  bind_address:
+                    cl?.keepalived_enabled && cl?.vip_address ? cl.vip_address : '0.0.0.0',
                   default_pool_id: clPools[0]?.id
                 })
               }}
               options={clusters.map((c) => ({
                 value: c.id,
-                label: `${c.name} (${c.detected_engine_version || (c.engine === 'haproxy' ? 'HAProxy' : 'Nginx')}${
-                  c.vip_address ? ` · ${c.vip_address}` : ''
-                })`
+                label: `${c.name} (${
+                  c.detected_engine_version || (c.engine === 'haproxy' ? 'HAProxy' : 'Nginx')
+                }${c.vip_address ? ` · ${c.vip_address}` : ''})`
               }))}
             />
           </Form.Item>
@@ -703,36 +611,36 @@ export const ListenersPage: React.FC = () => {
             <Form.Item label="监听名称" name="name" rules={[{ required: true }]}>
               <Input />
             </Form.Item>
-            <Form.Item label="监听协议" name="protocol" rules={[{ required: true }]}>
+            <Form.Item label="协议" name="protocol" rules={[{ required: true }]}>
               <Select
                 options={[
                   { value: 'http', label: 'HTTP' },
                   { value: 'https', label: 'HTTPS' },
-                  { value: 'tcp', label: 'TCP（四层）' }
+                  { value: 'tcp', label: 'TCP' }
                 ]}
               />
             </Form.Item>
             <Form.Item label="绑定地址" name="bind_address" rules={[{ required: true }]}>
               <Input className="mono-num" />
             </Form.Item>
-            <Form.Item label="监听端口" name="bind_port" rules={[{ required: true }]}>
+            <Form.Item label="端口" name="bind_port" rules={[{ required: true }]}>
               <InputNumber min={1} max={65535} style={{ width: '100%' }} />
             </Form.Item>
           </div>
 
-          <Form.Item label="目标后端服务器组" name="default_pool_id">
+          <Form.Item label="目标后端组" name="default_pool_id">
             <Select
               allowClear
               options={formPools.map((p) => ({
                 value: p.id,
-                label: `${p.name} (${p.protocol.toUpperCase()} · ${p.servers.length} 成员)`
+                label: `${p.name} (${p.protocol.toUpperCase()} · ${p.servers.length})`
               }))}
             />
           </Form.Item>
 
           {watchProtocol !== 'tcp' && (
             <div className="grid grid-cols-2 gap-x-4">
-              <Form.Item label="匹配域名 (Host)" name="domains">
+              <Form.Item label="域名 (Host)" name="domains">
                 <Input className="mono-num" />
               </Form.Item>
               <Form.Item label="路径前缀" name="path_prefix">
@@ -745,7 +653,7 @@ export const ListenersPage: React.FC = () => {
             <Form.Item
               label={
                 <div className="flex w-full items-center justify-between gap-3">
-                  <span>绑定 SSL 证书</span>
+                  <span>SSL 证书</span>
                   {canManageCert && (
                     <Button
                       type="link"
@@ -755,7 +663,7 @@ export const ListenersPage: React.FC = () => {
                       style={{ padding: 0, height: 'auto' }}
                       onClick={handleInlineQuickCert}
                     >
-                      一键自动签发并绑定
+                      一键签发
                     </Button>
                   )}
                 </div>
@@ -769,8 +677,8 @@ export const ListenersPage: React.FC = () => {
             </Form.Item>
           )}
 
-          <div className="grid grid-cols-2 gap-x-4">
-            <Form.Item label="限流速率 (RPS，0 为不限)" name="rate_limit_rps">
+          <div className="grid grid-cols-3 gap-x-3">
+            <Form.Item label="限流 (RPS)" name="rate_limit_rps">
               <InputNumber min={0} max={1000000} style={{ width: '100%' }} />
             </Form.Item>
             <Form.Item label="IP 白名单" name="ip_whitelist">
@@ -781,10 +689,13 @@ export const ListenersPage: React.FC = () => {
             </Form.Item>
           </div>
 
-          <div className="grid grid-cols-2 gap-y-2 border-t border-[#eff4f9] pt-3">
+          <div
+            className="grid grid-cols-2 gap-y-2 pt-3"
+            style={{ borderTop: '1px solid var(--pc-border-subtle)' }}
+          >
             {watchProtocol === 'https' && (
               <Form.Item
-                label="启用 HTTP/2"
+                label="HTTP/2"
                 name="http2_enabled"
                 valuePropName="checked"
                 style={{ marginBottom: 0 }}
@@ -804,7 +715,7 @@ export const ListenersPage: React.FC = () => {
             )}
             {watchProtocol !== 'tcp' && (
               <Form.Item
-                label="支持 WebSocket"
+                label="WebSocket"
                 name="websocket_enabled"
                 valuePropName="checked"
                 style={{ marginBottom: 0 }}
@@ -813,7 +724,7 @@ export const ListenersPage: React.FC = () => {
               </Form.Item>
             )}
             <Form.Item
-              label="启用 Proxy Protocol"
+              label="Proxy Protocol"
               name="proxy_protocol"
               valuePropName="checked"
               style={{ marginBottom: 0 }}
@@ -824,20 +735,19 @@ export const ListenersPage: React.FC = () => {
         </Form>
       </Drawer>
 
-      {/* In-Place Backend Pool Inspection & Live Traffic Control Drawer */}
+      {/* Live Backend Dispatch Drawer */}
       <Drawer
         title={
           inspectPool ? (
             <div className="flex items-center gap-2">
-              <span>后端组排障与实时调度：</span>
-              <span className="mono-num font-semibold text-[#1d2129]">{inspectPool.name}</span>
+              <span className="mono-num font-semibold pc-text">{inspectPool.name}</span>
               <ProtocolTag protocol={inspectPool.protocol} />
             </div>
           ) : (
-            '后端组排障与实时调度'
+            '实时调度'
           )
         }
-        width={760}
+        width={580}
         open={inspectPool !== null}
         onClose={() => setInspectPoolId(null)}
         extra={
@@ -851,98 +761,16 @@ export const ListenersPage: React.FC = () => {
                 navigate(`/load-balancers/${cid}?tab=pools`)
               }}
             >
-              进入实例服务器组
+              实例详情
             </Button>
           )
         }
       >
         {inspectPool && (
-          <Table<BackendServerItem>
-            rowKey="id"
-            pagination={false}
-            dataSource={inspectPool.servers}
-            columns={[
-              {
-                title: '后端成员',
-                dataIndex: 'name',
-                render: (v: string, r) => (
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-medium text-[#1d2129]">{v}</span>
-                    {r.is_backup && <SoftTag tone="amber">热备</SoftTag>}
-                  </div>
-                )
-              },
-              {
-                title: '业务地址',
-                render: (_, r) => (
-                  <span className="mono-num text-[12px] text-[#4e5969]">
-                    {r.address}:{r.port}
-                  </span>
-                )
-              },
-              {
-                title: '健康状态',
-                render: (_, r) => <BackendHealthBadge server={r} />
-              },
-              {
-                title: '耗时',
-                width: 72,
-                render: (_, r) => (
-                  <span className="mono-num text-[12px] text-[#647084]">
-                    {r.check_duration_ms}ms
-                  </span>
-                )
-              },
-              {
-                title: '权重',
-                width: 124,
-                render: (_, r) =>
-                  canControlTraffic ? (
-                    <WeightStepper
-                      value={r.weight}
-                      onCommit={(next) => handleInlinePoolRuntime(r, { weight: next })}
-                    />
-                  ) : (
-                    <span className="mono-num">{r.weight}</span>
-                  )
-              },
-              ...(canControlTraffic
-                ? [
-                    {
-                      title: '实时调控',
-                      width: 152,
-                      align: 'right' as const,
-                      render: (_: any, r: BackendServerItem) => (
-                        <Space size={6}>
-                          <Button
-                            size="small"
-                            disabled={r.state === 'ready'}
-                            onClick={() => handleInlinePoolRuntime(r, { state: 'ready' })}
-                          >
-                            上线
-                          </Button>
-                          <Popconfirm
-                            title="确认切换该成员进入平滑排空？"
-                            onConfirm={() => handleInlinePoolRuntime(r, { state: 'drain' })}
-                          >
-                            <Button size="small" disabled={r.state === 'drain'}>
-                              排空
-                            </Button>
-                          </Popconfirm>
-                          <Popconfirm
-                            title="确认将该成员摘流维护？"
-                            onConfirm={() => handleInlinePoolRuntime(r, { state: 'maint' })}
-                          >
-                            <Button size="small" danger disabled={r.state === 'maint'}>
-                              摘流
-                            </Button>
-                          </Popconfirm>
-                        </Space>
-                      )
-                    }
-                  ]
-                : [])
-            ]}
+          <BackendDispatchPanel
+            pool={inspectPool}
+            canControl={canControlTraffic}
+            onControl={handleInlinePoolRuntime}
           />
         )}
       </Drawer>

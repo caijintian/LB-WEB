@@ -16,6 +16,7 @@ import {
   Table
 } from 'antd'
 import { api } from '../../api/client'
+import { BackendDispatchPanel } from '../../components/skyline/BackendDispatchPanel'
 import {
   InlineDotStatus,
   PoolHealthChip,
@@ -29,12 +30,18 @@ import {
   SkylineTableToolbar,
   type ActiveFilterItem
 } from '../../components/skyline/SkylineTableToolbar'
-import type { ListenerRouteItem, SSLCertificateItem, UpstreamPoolItem } from '../../types'
+import type {
+  BackendServerItem,
+  ListenerRouteItem,
+  SSLCertificateItem,
+  UpstreamPoolItem
+} from '../../types'
 
 interface ListenersTabProps {
   clusterId: number
   canWrite: boolean
   canDelete: boolean
+  canControlTraffic?: boolean
   canManageCert: boolean
   canManageNode: boolean
   hasNodes?: boolean
@@ -43,12 +50,14 @@ interface ListenersTabProps {
   onSyncRemote?: () => Promise<void>
   syncingRemote?: boolean
   onChanged?: () => Promise<void>
+  onSwitchToPools?: () => void
 }
 
 export const ListenersTab: React.FC<ListenersTabProps> = ({
   clusterId,
   canWrite,
   canDelete,
+  canControlTraffic = false,
   canManageCert,
   canManageNode,
   hasNodes,
@@ -56,7 +65,8 @@ export const ListenersTab: React.FC<ListenersTabProps> = ({
   syncTick,
   onSyncRemote,
   syncingRemote,
-  onChanged
+  onChanged,
+  onSwitchToPools
 }) => {
   const { message } = AntdApp.useApp()
   const [listeners, setListeners] = useState<ListenerRouteItem[]>([])
@@ -64,6 +74,7 @@ export const ListenersTab: React.FC<ListenersTabProps> = ({
   const [certs, setCerts] = useState<SSLCertificateItem[]>([])
   const [loading, setLoading] = useState(false)
   const [filters, setFilters] = useState<ActiveFilterItem[]>([])
+  const [inspectPoolId, setInspectPoolId] = useState<number | null>(null)
 
   const [wizOpen, setWizOpen] = useState(false)
   const [wizStep, setWizStep] = useState(0)
@@ -230,10 +241,24 @@ export const ListenersTab: React.FC<ListenersTabProps> = ({
     if (onChanged) await onChanged()
   }
 
+  const handleInlinePoolRuntime = async (
+    srv: BackendServerItem,
+    patch: { state?: 'ready' | 'drain' | 'maint'; weight?: number }
+  ) => {
+    await api.post(`/routing/servers/${srv.id}/runtime`, { ...patch, apply_live: true })
+    message.success(`已更新 ${srv.name}`)
+    await loadData()
+    if (onChanged) await onChanged()
+  }
+
+  const inspectPool = inspectPoolId ? poolMap[inspectPoolId] || null : null
   const showActionCol = canWrite || canDelete
 
   return (
-    <div className="border border-[#e3e9ef]">
+    <div
+      className="overflow-hidden rounded-[10px] border"
+      style={{ borderColor: 'var(--pc-border)' }}
+    >
       <SkylineTableToolbar
         leftActions={
           <>
@@ -280,18 +305,19 @@ export const ListenersTab: React.FC<ListenersTabProps> = ({
         rowKey="id"
         loading={loading}
         pagination={false}
-        scroll={{ x: 'max-content' }}
+        tableLayout="fixed"
         dataSource={filtered}
         columns={[
           {
             title: '监听名称',
             dataIndex: 'name',
+            width: showActionCol ? '14%' : '17%',
             ellipsis: true,
-            render: (v: string) => <span className="font-semibold text-[#1d2129]">{v}</span>
+            render: (v: string) => <span className="font-semibold pc-text">{v}</span>
           },
           {
-            title: '协议与监听端口',
-            width: 212,
+            title: '协议与监听端点',
+            width: showActionCol ? '21%' : '24%',
             render: (_, r) => {
               const host = resolveDisplayEndpointHost(
                 r.bind_address,
@@ -300,26 +326,27 @@ export const ListenersTab: React.FC<ListenersTabProps> = ({
                   : undefined
               )
               return (
-                <div className="flex items-center gap-1.5 whitespace-nowrap">
+                <div className="flex items-center gap-2 whitespace-nowrap">
                   <ProtocolTag protocol={r.protocol} />
-                  <span className="mono-num text-[12.5px] font-bold text-[#1d2129]">
-                    :{r.bind_port}
+                  <span className="mono-num text-[12.5px] pc-text-sec">
+                    {host}
+                    <strong className="font-bold pc-text">:{r.bind_port}</strong>
                   </span>
-                  <span className="mono-num text-[11px] text-[#86909c]">{host}</span>
                 </div>
               )
             }
           },
           {
             title: '转发规则',
-            width: 124,
+            width: showActionCol ? '12%' : '15%',
             ellipsis: true,
             render: (_, r) => {
               const rule = formatForwardRule(r.protocol, r.domains, r.path_prefix)
               return (
                 <span
-                  className={`text-[12px] ${
-                    rule.isCustom ? 'mono-num font-medium text-[#1d2129]' : 'text-[#86909c]'
+                  title={rule.text}
+                  className={`text-[12.5px] ${
+                    rule.isCustom ? 'mono-num font-medium pc-text' : 'pc-text-sec'
                   }`}
                 >
                   {rule.text}
@@ -328,19 +355,26 @@ export const ListenersTab: React.FC<ListenersTabProps> = ({
             }
           },
           {
-            title: '转发至服务器组',
+            title: '目标后端组',
             dataIndex: 'default_pool_id',
-            width: 192,
+            width: showActionCol ? '18.5%' : '22%',
             render: (pid: number | null) => {
               const pool = pid ? poolMap[pid] : undefined
-              if (!pool) return <span className="text-[#86909c]">未关联</span>
+              if (!pool) return <span className="pc-text-faint">-</span>
               const h = getPoolHealthStats(pool)
-              return <PoolHealthChip poolName={pool.name} healthy={h.healthy} total={h.total} />
+              return (
+                <PoolHealthChip
+                  poolName={pool.name}
+                  healthy={h.healthy}
+                  total={h.total}
+                  onClick={() => setInspectPoolId(pool.id)}
+                />
+              )
             }
           },
           {
             title: '附加策略',
-            width: 112,
+            width: showActionCol ? '9.5%' : '12%',
             render: (_, r) => (
               <Space size={4} wrap>
                 {r.http2_enabled && r.protocol === 'https' && <SoftTag tone="green">HTTP/2</SoftTag>}
@@ -353,21 +387,21 @@ export const ListenersTab: React.FC<ListenersTabProps> = ({
                   !r.ip_whitelist &&
                   !r.ip_blacklist &&
                   !(r.http2_enabled && r.protocol === 'https') && (
-                    <span className="text-[12px] text-[#86909c]">默认转发</span>
+                    <span className="text-[12px] pc-text-muted">默认转发</span>
                   )}
               </Space>
             )
           },
           {
             title: '状态',
-            width: 78,
+            width: showActionCol ? '9%' : '10%',
             render: (_, r) => <InlineDotStatus active={r.enabled} />
           },
           ...(showActionCol
             ? [
                 {
                   title: '操作',
-                  width: 132,
+                  width: '16%',
                   align: 'right' as const,
                   render: (_: any, r: ListenerRouteItem) => (
                     <div className="whitespace-nowrap">
@@ -389,7 +423,7 @@ export const ListenersTab: React.FC<ListenersTabProps> = ({
                             <Button
                               type="link"
                               size="small"
-                              style={{ padding: 0, color: '#4e5969' }}
+                              style={{ padding: 0, color: 'var(--pc-text-secondary)' }}
                             >
                               {r.enabled ? '停用' : '启用'}
                             </Button>
@@ -540,7 +574,10 @@ export const ListenersTab: React.FC<ListenersTabProps> = ({
                 <Input className="mono-num" />
               </Form.Item>
             </div>
-            <div className="grid grid-cols-3 gap-2 border-t border-[#eff4f9] pt-3">
+            <div
+              className="grid grid-cols-3 gap-2 pt-3"
+              style={{ borderTop: '1px solid var(--pc-border-subtle)' }}
+            >
               {wizProtocol === 'https' && (
                 <Form.Item label="HTTP/2" name="http2_enabled" valuePropName="checked">
                   <Switch size="small" />
@@ -558,29 +595,41 @@ export const ListenersTab: React.FC<ListenersTabProps> = ({
           </div>
 
           <div style={{ display: wizStep === 2 ? 'block' : 'none' }}>
-            <div className="divide-y divide-[#eff4f9] rounded-[4px] border border-[#e3e9ef]">
-              <div className="grid grid-cols-2 px-4 py-2.5 text-[12px]">
-                <span className="text-[#5f708a]">监听名称</span>
-                <span className="mono-num font-medium">{wizValues.name || '-'}</span>
+            <div
+              className="overflow-hidden rounded-[8px] border"
+              style={{ borderColor: 'var(--pc-border)', background: 'var(--pc-surface-subtle)' }}
+            >
+              <div
+                className="grid grid-cols-2 px-4 py-2.5 text-[12px]"
+                style={{ borderBottom: '1px solid var(--pc-border-subtle)' }}
+              >
+                <span className="pc-text-muted">监听名称</span>
+                <span className="mono-num font-medium pc-text">{wizValues.name || '-'}</span>
               </div>
-              <div className="grid grid-cols-2 px-4 py-2.5 text-[12px]">
-                <span className="text-[#5f708a]">协议与端点</span>
-                <span className="mono-num text-[#0068ff]">
+              <div
+                className="grid grid-cols-2 px-4 py-2.5 text-[12px]"
+                style={{ borderBottom: '1px solid var(--pc-border-subtle)' }}
+              >
+                <span className="pc-text-muted">协议与端点</span>
+                <span className="mono-num pc-text-brand">
                   {(wizValues.protocol || 'http').toUpperCase()} {wizValues.bind_address || '0.0.0.0'}:
                   {wizValues.bind_port || 80}
                 </span>
               </div>
-              <div className="grid grid-cols-2 px-4 py-2.5 text-[12px]">
-                <span className="text-[#5f708a]">目标服务器组</span>
-                <span className="mono-num">
+              <div
+                className="grid grid-cols-2 px-4 py-2.5 text-[12px]"
+                style={{ borderBottom: '1px solid var(--pc-border-subtle)' }}
+              >
+                <span className="pc-text-muted">目标服务器组</span>
+                <span className="mono-num pc-text">
                   {wizValues.default_pool_id
                     ? poolNameMap[wizValues.default_pool_id] || wizValues.default_pool_id
                     : '暂未绑定'}
                 </span>
               </div>
               <div className="grid grid-cols-2 px-4 py-2.5 text-[12px]">
-                <span className="text-[#5f708a]">域名与路径</span>
-                <span className="mono-num">
+                <span className="pc-text-muted">域名与路径</span>
+                <span className="mono-num pc-text">
                   {wizValues.domains || '*'} {wizProtocol !== 'tcp' ? wizValues.path_prefix || '/' : ''}
                 </span>
               </div>
@@ -672,8 +721,8 @@ export const ListenersTab: React.FC<ListenersTabProps> = ({
             </Form.Item>
           )}
 
-          <div className="grid grid-cols-2 gap-x-4">
-            <Form.Item label="限流速率 (RPS)" name="rate_limit_rps">
+          <div className="grid grid-cols-3 gap-x-3">
+            <Form.Item label="限流 (RPS)" name="rate_limit_rps">
               <InputNumber min={0} max={1000000} style={{ width: '100%' }} />
             </Form.Item>
             <Form.Item label="IP 白名单" name="ip_whitelist">
@@ -684,7 +733,10 @@ export const ListenersTab: React.FC<ListenersTabProps> = ({
             </Form.Item>
           </div>
 
-          <div className="grid grid-cols-2 gap-y-2 border-t border-[#eff4f9] pt-3">
+          <div
+            className="grid grid-cols-2 gap-y-2 pt-3"
+            style={{ borderTop: '1px solid var(--pc-border-subtle)' }}
+          >
             {editProtocol === 'https' && (
               <Form.Item
                 label="启用 HTTP/2"
@@ -725,6 +777,45 @@ export const ListenersTab: React.FC<ListenersTabProps> = ({
             </Form.Item>
           </div>
         </Form>
+      </Drawer>
+
+      <Drawer
+        title={
+          inspectPool ? (
+            <div className="flex items-center gap-2">
+              <span className="mono-num font-semibold pc-text">{inspectPool.name}</span>
+              <ProtocolTag protocol={inspectPool.protocol} />
+            </div>
+          ) : (
+            '实时调度'
+          )
+        }
+        width={580}
+        open={inspectPool !== null}
+        onClose={() => setInspectPoolId(null)}
+        extra={
+          inspectPool &&
+          onSwitchToPools && (
+            <Button
+              size="small"
+              className="sky-btn-outline"
+              onClick={() => {
+                setInspectPoolId(null)
+                onSwitchToPools()
+              }}
+            >
+              查看服务器组
+            </Button>
+          )
+        }
+      >
+        {inspectPool && (
+          <BackendDispatchPanel
+            pool={inspectPool}
+            canControl={canControlTraffic}
+            onControl={handleInlinePoolRuntime}
+          />
+        )}
       </Drawer>
     </div>
   )

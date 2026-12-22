@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { Popover, Slider } from 'antd'
 import { SkylineStatus } from './SkylineStatus'
 import type { BackendServerItem } from '../../types'
 
@@ -8,20 +9,24 @@ interface WeightStepperProps {
   onCommit: (nextWeight: number) => Promise<void> | void
 }
 
+const PRESETS = [0, 50, 100, 200]
+
 export const WeightStepper: React.FC<WeightStepperProps> = ({ value, disabled, onCommit }) => {
   const [draft, setDraft] = useState(String(value))
+  const [sliderVal, setSliderVal] = useState(value)
   const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState(false)
 
   useEffect(() => {
     setDraft(String(value))
+    setSliderVal(value)
   }, [value])
 
   const commit = async (raw: number) => {
     const clamped = Math.max(0, Math.min(256, Math.round(raw)))
-    if (clamped === value) {
-      setDraft(String(value))
-      return
-    }
+    setSliderVal(clamped)
+    setDraft(String(clamped))
+    if (clamped === value) return
     setBusy(true)
     try {
       await onCommit(clamped)
@@ -34,69 +39,103 @@ export const WeightStepper: React.FC<WeightStepperProps> = ({ value, disabled, o
     const parsed = Number.parseInt(draft.trim(), 10)
     if (Number.isNaN(parsed)) {
       setDraft(String(value))
+      setSliderVal(value)
       return
     }
     commit(parsed)
   }
 
-  return (
-    <div className="weight-stepper">
-      <button
-        type="button"
-        className="weight-step-btn"
-        disabled={disabled || busy || value <= 0}
-        onClick={() => commit(value - 1)}
-        title="权重减 1"
-      >
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
-          <path d="M2 5H8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
-      </button>
-      <input
-        type="text"
-        inputMode="numeric"
-        className="weight-val-input"
+  const barPct = Math.round((Math.max(0, Math.min(256, sliderVal)) / 256) * 100)
+
+  const content = (
+    <div style={{ width: 220 }}>
+      <div className="mb-1.5 flex items-center justify-between text-[12px] pc-text-muted">
+        <span>权重</span>
+        <span className="mono-num font-semibold pc-text">{sliderVal} / 256</span>
+      </div>
+      <Slider
+        min={0}
+        max={256}
+        value={sliderVal}
         disabled={disabled || busy}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value.replace(/[^0-9]/g, ''))}
-        onBlur={handleInputCommit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            ;(e.target as HTMLInputElement).blur()
-          } else if (e.key === 'Escape') {
-            setDraft(String(value))
-            ;(e.target as HTMLInputElement).blur()
-          }
+        onChange={(v) => {
+          setSliderVal(v)
+          setDraft(String(v))
         }}
+        onChangeComplete={(v) => commit(v)}
       />
-      <button
-        type="button"
-        className="weight-step-btn"
-        disabled={disabled || busy || value >= 256}
-        onClick={() => commit(value + 1)}
-        title="权重加 1"
-      >
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
-          <path d="M5 2V8M2 5H8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
-      </button>
+      <div className="mt-2 flex items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1">
+          {PRESETS.map((p) => (
+            <button
+              key={p}
+              type="button"
+              disabled={disabled || busy}
+              onClick={() => {
+                commit(p)
+                setOpen(false)
+              }}
+              className={`dispatch-preset-btn mono-num ${sliderVal === p ? 'active' : ''}`}
+            >
+              {p}
+            </button>
+          ))}
+        </div>
+        <input
+          type="text"
+          inputMode="numeric"
+          disabled={disabled || busy}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value.replace(/[^0-9]/g, ''))}
+          onBlur={handleInputCommit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              ;(e.target as HTMLInputElement).blur()
+              setOpen(false)
+            }
+          }}
+          className="dispatch-weight-box mono-num"
+        />
+      </div>
     </div>
+  )
+
+  return (
+    <Popover
+      content={content}
+      trigger="click"
+      open={disabled ? false : open}
+      onOpenChange={(next) => !disabled && setOpen(next)}
+    >
+      <button type="button" disabled={disabled || busy} className="weight-pill-trigger">
+        <span
+          className="h-[5px] w-[42px] overflow-hidden rounded-full"
+          style={{ background: 'var(--pc-surface-hover)' }}
+        >
+          <span
+            className="block h-full rounded-full"
+            style={{ width: `${barPct}%`, backgroundColor: 'var(--pc-brand)' }}
+          />
+        </span>
+        <span className="mono-num font-semibold pc-text">{value}</span>
+      </button>
+    </Popover>
   )
 }
 
 export const BackendHealthBadge: React.FC<{ server: BackendServerItem }> = ({ server }) => {
   if (server.state === 'maint') {
-    return <SkylineStatus status="maint" tone="warning" text="已摘流维护" />
+    return <SkylineStatus status="maint" tone="warning" text="已摘流" />
   }
   if (server.state === 'drain') {
-    return <SkylineStatus status="drain" tone="processing" text="平滑排空中" />
+    return <SkylineStatus status="drain" tone="processing" text="排空中" />
   }
   const rt = (server.runtime_status || '').toUpperCase()
   if (rt.startsWith('DOWN') || rt.startsWith('NOLB')) {
-    return <SkylineStatus status="down" tone="error" text="探活异常" />
+    return <SkylineStatus status="down" tone="error" text="异常" />
   }
-  if (rt.startsWith('UP') || rt === 'OPEN' || rt === 'READY') {
-    return <SkylineStatus status="online" tone="success" text="健康正常" />
+  if (rt.startsWith('UP') || rt === 'OPEN' || rt === 'READY' || rt === 'NO CHECK') {
+    return <SkylineStatus status="online" tone="success" text="健康" />
   }
   return <SkylineStatus status="unknown" tone="default" text="待探测" />
 }

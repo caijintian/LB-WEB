@@ -5,7 +5,7 @@ export const SparklineSvg: React.FC<{
   color?: string
   width?: number
   height?: number
-}> = ({ values, color = '#0064c8', width = 76, height = 22 }) => {
+}> = ({ values, color = '#2563eb', width = 76, height = 22 }) => {
   const arr = values.length >= 2 ? values : [0, 0]
   const max = Math.max(...arr, 1)
   const min = Math.min(...arr, 0)
@@ -27,7 +27,7 @@ export const SparklineSvg: React.FC<{
       <polyline
         fill="none"
         stroke={color}
-        strokeWidth="1.7"
+        strokeWidth="1.8"
         points={pts}
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -42,8 +42,8 @@ export const DualAreaBandwidthChart: React.FC<{
   outSeries: number[]
 }> = ({ labels, inSeries, outSeries }) => {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
-  const W = 560
-  const H = 190
+  const W = 580
+  const H = 205
   const padL = 44
   const padR = 14
   const padT = 16
@@ -71,7 +71,9 @@ export const DualAreaBandwidthChart: React.FC<{
   const linePath = (pts: { x: number; y: number }[]) =>
     pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ')
   const areaPath = (pts: { x: number; y: number }[]) =>
-    `${linePath(pts)} L ${pts[pts.length - 1].x.toFixed(1)} ${padT + plotH} L ${pts[0].x.toFixed(1)} ${padT + plotH} Z`
+    `${linePath(pts)} L ${pts[pts.length - 1].x.toFixed(1)} ${padT + plotH} L ${pts[0].x.toFixed(
+      1
+    )} ${padT + plotH} Z`
 
   const gridLines = [0, 1, 2, 3].map((g) => {
     const y = padT + (g / 3) * plotH
@@ -84,15 +86,15 @@ export const DualAreaBandwidthChart: React.FC<{
     <div className="relative">
       <svg
         viewBox={`0 0 ${W} ${H}`}
-        className="block h-[190px] w-full select-none"
+        className="block h-[205px] w-full select-none"
         onMouseLeave={() => setHoverIdx(null)}
       >
         <defs>
-          <linearGradient id="openlbGradOut" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#0064c8" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#0064c8" stopOpacity="0.01" />
+          <linearGradient id="lbwebGradOut" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#165dff" stopOpacity="0.2" />
+            <stop offset="100%" stopColor="#165dff" stopOpacity="0.01" />
           </linearGradient>
-          <linearGradient id="openlbGradIn" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id="lbwebGradIn" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#00b42a" stopOpacity="0.16" />
             <stop offset="100%" stopColor="#00b42a" stopOpacity="0.01" />
           </linearGradient>
@@ -100,29 +102,36 @@ export const DualAreaBandwidthChart: React.FC<{
 
         {gridLines.map((g, i) => (
           <g key={i}>
-            <line x1={padL} y1={g.y} x2={W - padR} y2={g.y} stroke="#edf0f5" strokeWidth="1" />
+            <line
+              x1={padL}
+              y1={g.y}
+              x2={W - padR}
+              y2={g.y}
+              stroke="var(--pc-chart-grid)"
+              strokeWidth="1"
+            />
             <text
-              x={padL - 6}
+              x={padL - 8}
               y={g.y + 4}
               textAnchor="end"
-              fontSize="10"
-              fill="#7b8698"
-              fontFamily="Consolas, monospace"
+              fontSize="10.5"
+              fill="var(--pc-chart-label)"
+              fontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI, PingFang SC, sans-serif"
             >
               {g.label}
             </text>
           </g>
         ))}
 
-        <path d={areaPath(outPts)} fill="url(#openlbGradOut)" />
-        <path d={linePath(outPts)} fill="none" stroke="#0064c8" strokeWidth="2" />
-        <path d={areaPath(inPts)} fill="url(#openlbGradIn)" />
+        <path d={areaPath(outPts)} fill="url(#lbwebGradOut)" />
+        <path d={linePath(outPts)} fill="none" stroke="#165dff" strokeWidth="2" />
+        <path d={areaPath(inPts)} fill="url(#lbwebGradIn)" />
         <path
           d={linePath(inPts)}
           fill="none"
-          stroke="#00b42a"
+          stroke="#10b981"
           strokeWidth="1.8"
-          strokeDasharray="4 2"
+          strokeDasharray="4 2.5"
         />
 
         {safeLabels.map((lb, idx) => {
@@ -134,9 +143,9 @@ export const DualAreaBandwidthChart: React.FC<{
               x={lx}
               y={H - 7}
               textAnchor="middle"
-              fontSize="10"
-              fill="#7b8698"
-              fontFamily="Consolas, monospace"
+              fontSize="10.5"
+              fill="var(--pc-chart-label)"
+              fontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI, PingFang SC, sans-serif"
             >
               {lb}
             </text>
@@ -150,12 +159,26 @@ export const DualAreaBandwidthChart: React.FC<{
               y1={padT}
               x2={outPts[hoverIdx].x}
               y2={padT + plotH}
-              stroke="#cbd5e1"
+              stroke="var(--pc-border-strong)"
               strokeWidth="1"
               strokeDasharray="3 3"
             />
-            <circle cx={outPts[hoverIdx].x} cy={outPts[hoverIdx].y} r="3.5" fill="#0064c8" stroke="#fff" strokeWidth="1.5" />
-            <circle cx={inPts[hoverIdx].x} cy={inPts[hoverIdx].y} r="3.5" fill="#00b42a" stroke="#fff" strokeWidth="1.5" />
+            <circle
+              cx={outPts[hoverIdx].x}
+              cy={outPts[hoverIdx].y}
+              r="3.8"
+              fill="#2563eb"
+              stroke="var(--pc-surface)"
+              strokeWidth="1.8"
+            />
+            <circle
+              cx={inPts[hoverIdx].x}
+              cy={inPts[hoverIdx].y}
+              r="3.8"
+              fill="#10b981"
+              stroke="var(--pc-surface)"
+              strokeWidth="1.8"
+            />
           </g>
         )}
 
@@ -176,10 +199,10 @@ export const DualAreaBandwidthChart: React.FC<{
       </svg>
 
       {hoverIdx !== null && (
-        <div className="pointer-events-none absolute right-3 top-2 rounded-[3px] border border-[#dce2ec] bg-white/95 px-2.5 py-1.5 text-[11px] shadow-sm">
-          <div className="mono-num font-medium text-[#1d2129]">{safeLabels[hoverIdx] || '-'}</div>
-          <div className="mono-num text-[#0064c8]">出站: {safeOut[hoverIdx]} Mbps</div>
-          <div className="mono-num text-[#009a29]">入站: {safeIn[hoverIdx]} Mbps</div>
+        <div className="pc-chart-tooltip">
+          <div className="mono-num font-semibold pc-text">{safeLabels[hoverIdx] || '-'}</div>
+          <div className="mono-num mt-0.5 pc-text-brand">出站 {safeOut[hoverIdx]} Mbps</div>
+          <div className="mono-num pc-text-success">入站 {safeIn[hoverIdx]} Mbps</div>
         </div>
       )}
     </div>
@@ -192,10 +215,10 @@ export const QpsAreaChart: React.FC<{
   color?: string
   metricLabel?: string
   unit?: string
-}> = ({ labels, series, color = '#6b21a8', metricLabel = '请求速率', unit = ' QPS' }) => {
+}> = ({ labels, series, color = '#6d28d9', metricLabel = '请求速率', unit = ' QPS' }) => {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
-  const W = 560
-  const H = 190
+  const W = 580
+  const H = 205
   const padL = 44
   const padR = 14
   const padT = 16
@@ -204,17 +227,22 @@ export const QpsAreaChart: React.FC<{
   const plotH = H - padT - padB
 
   const safeArr = series.length >= 2 ? series : [0, 0]
-  const safeLabels = labels.length === safeArr.length ? labels : Array.from({ length: safeArr.length }, () => '')
+  const safeLabels =
+    labels.length === safeArr.length ? labels : Array.from({ length: safeArr.length }, () => '')
   const rawMax = Math.max(...safeArr, 1)
   const maxVal = rawMax <= 5 ? Math.max(4, Math.ceil(rawMax * 1.4)) : Math.ceil(rawMax * 1.2)
-  const gradId = `openlbGrad_${color.replace('#', '')}`
+  const gradId = `lbwebGrad_${color.replace('#', '')}`
 
   const pts = safeArr.map((v, i) => ({
     x: padL + (i / Math.max(safeArr.length - 1, 1)) * plotW,
     y: padT + plotH - (v / maxVal) * plotH
   }))
-  const lineStr = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ')
-  const areaStr = `${lineStr} L ${pts[pts.length - 1].x.toFixed(1)} ${padT + plotH} L ${pts[0].x.toFixed(1)} ${padT + plotH} Z`
+  const lineStr = pts
+    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(' ')
+  const areaStr = `${lineStr} L ${pts[pts.length - 1].x.toFixed(1)} ${padT + plotH} L ${pts[0].x.toFixed(
+    1
+  )} ${padT + plotH} Z`
 
   const gridLines = [0, 1, 2, 3].map((g) => ({
     y: padT + (g / 3) * plotH,
@@ -225,26 +253,33 @@ export const QpsAreaChart: React.FC<{
     <div className="relative">
       <svg
         viewBox={`0 0 ${W} ${H}`}
-        className="block h-[190px] w-full select-none"
+        className="block h-[205px] w-full select-none"
         onMouseLeave={() => setHoverIdx(null)}
       >
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity="0.22" />
+            <stop offset="0%" stopColor={color} stopOpacity="0.24" />
             <stop offset="100%" stopColor={color} stopOpacity="0.01" />
           </linearGradient>
         </defs>
 
         {gridLines.map((g, i) => (
           <g key={i}>
-            <line x1={padL} y1={g.y} x2={W - padR} y2={g.y} stroke="#edf0f5" strokeWidth="1" />
+            <line
+              x1={padL}
+              y1={g.y}
+              x2={W - padR}
+              y2={g.y}
+              stroke="var(--pc-chart-grid)"
+              strokeWidth="1"
+            />
             <text
-              x={padL - 6}
+              x={padL - 8}
               y={g.y + 4}
               textAnchor="end"
-              fontSize="10"
-              fill="#7b8698"
-              fontFamily="Consolas, monospace"
+              fontSize="10.5"
+              fill="var(--pc-chart-label)"
+              fontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI, PingFang SC, sans-serif"
             >
               {g.label}
             </text>
@@ -252,7 +287,7 @@ export const QpsAreaChart: React.FC<{
         ))}
 
         <path d={areaStr} fill={`url(#${gradId})`} />
-        <path d={lineStr} fill="none" stroke={color} strokeWidth="2" />
+        <path d={lineStr} fill="none" stroke={color} strokeWidth="2.1" />
 
         {safeLabels.map((lb, idx) => {
           if (idx % 2 !== 0 && idx !== safeLabels.length - 1) return null
@@ -263,9 +298,9 @@ export const QpsAreaChart: React.FC<{
               x={lx}
               y={H - 7}
               textAnchor="middle"
-              fontSize="10"
-              fill="#7b8698"
-              fontFamily="Consolas, monospace"
+              fontSize="10.5"
+              fill="var(--pc-chart-label)"
+              fontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI, PingFang SC, sans-serif"
             >
               {lb}
             </text>
@@ -279,11 +314,18 @@ export const QpsAreaChart: React.FC<{
               y1={padT}
               x2={pts[hoverIdx].x}
               y2={padT + plotH}
-              stroke="#cbd5e1"
+              stroke="var(--pc-border-strong)"
               strokeWidth="1"
               strokeDasharray="3 3"
             />
-            <circle cx={pts[hoverIdx].x} cy={pts[hoverIdx].y} r="3.5" fill={color} stroke="#fff" strokeWidth="1.5" />
+            <circle
+              cx={pts[hoverIdx].x}
+              cy={pts[hoverIdx].y}
+              r="3.8"
+              fill={color}
+              stroke="var(--pc-surface)"
+              strokeWidth="1.8"
+            />
           </g>
         )}
 
@@ -304,10 +346,10 @@ export const QpsAreaChart: React.FC<{
       </svg>
 
       {hoverIdx !== null && (
-        <div className="pointer-events-none absolute right-3 top-2 rounded-[3px] border border-[#dce2ec] bg-white/95 px-2.5 py-1.5 text-[11px] shadow-sm">
-          <div className="mono-num font-medium text-[#181d28]">{safeLabels[hoverIdx] || '-'}</div>
-          <div className="mono-num" style={{ color }}>
-            {metricLabel}: {safeArr[hoverIdx]}
+        <div className="pc-chart-tooltip">
+          <div className="mono-num font-semibold pc-text">{safeLabels[hoverIdx] || '-'}</div>
+          <div className="mono-num mt-0.5" style={{ color }}>
+            {metricLabel} {safeArr[hoverIdx]}
             {unit}
           </div>
         </div>

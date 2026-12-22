@@ -28,11 +28,11 @@ export const SkylinePageHeader: React.FC<SkylinePageHeaderProps> = ({
           style={{ fontSize: 12, marginBottom: 4 }}
           items={breadcrumbs.map((b, idx) => ({
             title: b.to ? (
-              <Link to={b.to} className="text-[#5c6470] hover:text-[#0068ff]">
+              <Link to={b.to} className="pc-text-muted hover:underline">
                 {b.title}
               </Link>
             ) : (
-              <span className={idx === breadcrumbs.length - 1 ? 'text-[#1f2329]' : 'text-[#5c6470]'}>
+              <span className={idx === breadcrumbs.length - 1 ? 'pc-text' : 'pc-text-muted'}>
                 {b.title}
               </span>
             )
@@ -42,13 +42,17 @@ export const SkylinePageHeader: React.FC<SkylinePageHeaderProps> = ({
           {backTo && (
             <Link
               to={backTo}
-              className="flex h-6 w-6 items-center justify-center rounded-[2px] border border-[#d4d9e2] bg-white text-[#5c6470] hover:border-[#0068ff] hover:text-[#0068ff]"
-              title="返回列表"
+              className="flex h-7 w-7 items-center justify-center rounded-[7px] border pc-text-muted"
+              style={{
+                borderColor: 'var(--pc-border)',
+                background: 'var(--pc-surface)'
+              }}
+              title="返回"
             >
               <ArrowLeftOutlined style={{ fontSize: 11 }} />
             </Link>
           )}
-          <div className="text-[16px] font-semibold leading-6 text-[#1f2329]">{title}</div>
+          <div className="pc-page-title">{title}</div>
         </div>
       </div>
       {extra && <div className="flex items-center gap-2">{extra}</div>}

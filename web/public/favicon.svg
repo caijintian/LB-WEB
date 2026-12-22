@@ -1,6 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none">
-  <rect x="1" y="1" width="22" height="22" rx="5.5" fill="#0064C8"/>
-  <path d="M6.2 12H11.5M11.5 12L16.5 7.2M11.5 12L16.5 16.8" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="17.2" cy="7.2" r="1.35" fill="#FFFFFF"/>
-  <circle cx="17.2" cy="16.8" r="1.35" fill="#FFFFFF"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" fill="none">
+  <style>
+    .hex { stroke: #0f172a; }
+    .bar { stroke: #2563eb; }
+    @media (prefers-color-scheme: dark) {
+      .hex { stroke: #f8fafc; }
+      .bar { stroke: #3b82f6; }
+    }
+  </style>
+  <path class="hex" d="M14 2.5L24 8.25V19.75L14 25.5L4 19.75V8.25L14 2.5Z" stroke-width="2.2" stroke-linejoin="miter"/>
+  <path class="bar" d="M9.5 11.2H18.5" stroke-width="2.4" stroke-linecap="square"/>
+  <path class="bar" d="M9.5 16.8H18.5" stroke-width="2.4" stroke-linecap="square"/>
+  <path class="hex" d="M14 11.2V16.8" stroke-width="2.2"/>
 </svg>

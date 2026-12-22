@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { CloseOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons'
-import { Button, Input, Select } from 'antd'
+import { Button, Input, Select, Space } from 'antd'
 
 export interface FilterFieldDef {
   key: string
@@ -66,70 +66,59 @@ export const SkylineTableToolbar: React.FC<SkylineTableToolbarProps> = ({
   }
 
   return (
-    <div className="border-b border-[#e4e7ed] bg-white px-4 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2">{leftActions}</div>
+    <div className="pc-toolbar-bar">
+      <div className="flex flex-wrap items-center gap-2">{leftActions}</div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {filterFields.length > 0 && currentField && (
-            <div className="flex items-center">
-              <Select
-                size="middle"
-                style={{ width: 108 }}
-                value={currentField.key}
-                onChange={(k) => {
-                  setSelectedFieldKey(k)
-                  setInputVal('')
-                }}
-                options={filterFields.map((f) => ({ value: f.key, label: f.label }))}
-              />
-              {currentField.options ? (
-                <Select
-                  size="middle"
-                  style={{ width: 156, marginLeft: -1 }}
-                  value={undefined}
-                  onChange={commitSelectFilter}
-                  options={currentField.options}
-                />
-              ) : (
-                <>
-                  <Input
-                    size="middle"
-                    style={{ width: 180, marginLeft: -1 }}
-                    value={inputVal}
-                    onChange={(e) => setInputVal(e.target.value)}
-                    onPressEnter={commitTextFilter}
-                  />
-                  <Button
-                    size="middle"
-                    icon={<SearchOutlined />}
-                    style={{ marginLeft: -1 }}
-                    onClick={commitTextFilter}
-                  />
-                </>
-              )}
-            </div>
-          )}
-
-          {onRefresh && (
-            <Button
-              size="middle"
-              icon={<ReloadOutlined spin={refreshing} />}
-              onClick={onRefresh}
-              title="刷新数据"
+      <div className="flex flex-wrap items-center gap-2">
+        {filterFields.length > 0 && currentField && (
+          <Space.Compact size="middle">
+            <Select
+              style={{ width: 112 }}
+              value={currentField.key}
+              onChange={(k) => {
+                setSelectedFieldKey(k)
+                setInputVal('')
+              }}
+              options={filterFields.map((f) => ({ value: f.key, label: f.label }))}
             />
-          )}
-        </div>
+            {currentField.options ? (
+              <Select
+                style={{ width: 156 }}
+                value={undefined}
+                onChange={commitSelectFilter}
+                options={currentField.options}
+              />
+            ) : (
+              <>
+                <Input
+                  style={{ width: 180 }}
+                  value={inputVal}
+                  onChange={(e) => setInputVal(e.target.value)}
+                  onPressEnter={commitTextFilter}
+                />
+                <Button icon={<SearchOutlined />} onClick={commitTextFilter} />
+              </>
+            )}
+          </Space.Compact>
+        )}
+
+        {onRefresh && (
+          <Button
+            size="middle"
+            icon={<ReloadOutlined spin={refreshing} />}
+            onClick={onRefresh}
+            title="刷新"
+          />
+        )}
       </div>
 
       {activeFilters.length > 0 && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-[#eef0f4] pt-2.5">
-          <span className="text-[12px] text-[#86909c]">当前筛选：</span>
+        <div
+          className="mt-2 flex w-full flex-wrap items-center gap-2 pt-2"
+          style={{ borderTop: '1px solid var(--pc-border-subtle)' }}
+        >
           {activeFilters.map((f) => (
-            <span
-              key={f.key}
-              className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#b8d5ff] bg-[#f0f6ff] px-2 py-0.5 text-[12px] text-[#0052cc]"
-            >
+            <span key={f.key} className="alb-soft-tag tone-blue gap-1.5">
               <span>
                 {f.label}: {f.displayValue}
               </span>
@@ -137,7 +126,7 @@ export const SkylineTableToolbar: React.FC<SkylineTableToolbarProps> = ({
                 <button
                   type="button"
                   onClick={() => onRemoveFilter(f.key)}
-                  className="cursor-pointer border-0 bg-transparent p-0 text-[#0052cc] hover:text-[#f5222d]"
+                  className="cursor-pointer border-0 bg-transparent p-0 pc-text-brand"
                 >
                   <CloseOutlined style={{ fontSize: 10 }} />
                 </button>
@@ -148,9 +137,9 @@ export const SkylineTableToolbar: React.FC<SkylineTableToolbarProps> = ({
             <button
               type="button"
               onClick={onClearFilters}
-              className="cursor-pointer border-0 bg-transparent px-1 text-[12px] text-[#0068ff] hover:underline"
+              className="cursor-pointer border-0 bg-transparent px-1 text-[12px] pc-text-brand hover:underline"
             >
-              清空全部
+              清空
             </button>
           )}
         </div>

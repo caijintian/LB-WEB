@@ -115,7 +115,6 @@ export const AuditLogsPage: React.FC = () => {
     let syncCount = 0
     let authCount = 0
     let failCount = 0
-    let latestFailTime = '-'
     const userCounts = new Map<string, number>()
 
     const failItems: AuditLogItem[] = []
@@ -130,9 +129,6 @@ export const AuditLogsPage: React.FC = () => {
       if (it.status === 'failed') {
         failCount += 1
         failItems.push(it)
-        if (latestFailTime === '-' && it.created_at) {
-          latestFailTime = formatLocalTime(it.created_at).slice(11)
-        }
       }
       const cat = classifyAction(it)
       if (cat === 'traffic') {
@@ -156,7 +152,6 @@ export const AuditLogsPage: React.FC = () => {
         topUserCnt = cnt
       }
     })
-    const latestIp = timeFiltered.find((x) => x.client_ip)?.client_ip || '-'
 
     return {
       totalInWindow: timeFiltered.length,
@@ -166,10 +161,8 @@ export const AuditLogsPage: React.FC = () => {
       syncCount,
       authCount,
       failCount,
-      latestFailTime,
       distinctUsers: userCounts.size,
       topUser,
-      latestIp,
       allBars: buildMiniBars(timeFiltered),
       changeBars: buildMiniBars(changeItems),
       failBars: buildMiniBars(failItems)
@@ -215,7 +208,7 @@ export const AuditLogsPage: React.FC = () => {
     const url = window.URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `openlb-audit-logs-${new Date().toISOString().slice(0, 10)}.csv`
+    a.download = `lbweb-audit-logs-${new Date().toISOString().slice(0, 10)}.csv`
     document.body.appendChild(a)
     a.click()
     a.remove()
@@ -223,271 +216,95 @@ export const AuditLogsPage: React.FC = () => {
   }
 
   return (
-    <div className="space-y-3.5">
-      {/* Page Header */}
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5">
-          <h1 className="m-0 text-[17px] font-semibold text-[#1d2129]">操作审计日志</h1>
-          <span className="inline-flex h-[22px] items-center rounded-[3px] bg-[#e8f3ff] px-2 text-[11px] font-medium text-[#0064c8]">
-            全量留痕 {total} 条
+        <div className="flex flex-wrap items-baseline gap-3">
+          <h1 className="pc-page-title">操作审计日志</h1>
+          <span className="text-[12.5px] pc-text-muted">
+            当前窗口 <strong className="mono-num pc-text">{stats.totalInWindow}</strong> /{' '}
+            <span className="mono-num">{total}</span> 条 · 今日{' '}
+            <strong className="mono-num pc-text">{stats.todayCount}</strong> · 变更/调度{' '}
+            <strong className="mono-num pc-text">{stats.changeCount + stats.trafficCount}</strong> ·
+            失败{' '}
+            <strong
+              className={`mono-num ${stats.failCount > 0 ? 'pc-text-danger' : 'pc-text-success'}`}
+            >
+              {stats.failCount}
+            </strong>
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex overflow-hidden rounded-[4px] border border-[#d9dfe8] bg-white">
+          <div className="alb-seg-group">
             {[
               { k: 'today' as const, label: '今天' },
-              { k: '7d' as const, label: '近 7 天' },
-              { k: '30d' as const, label: '近 30 天' },
+              { k: '7d' as const, label: '7 天' },
+              { k: '30d' as const, label: '30 天' },
               { k: 'all' as const, label: '全部' }
-            ].map((t, idx) => (
+            ].map((t) => (
               <button
                 key={t.k}
                 type="button"
                 onClick={() => setTimeFilter(t.k)}
-                className={`h-[28px] cursor-pointer border-0 px-2.5 text-[12px] transition-colors ${
-                  idx > 0 ? 'border-l border-[#e5e8ef]' : ''
-                } ${
-                  timeFilter === t.k
-                    ? 'bg-[#0064c8] font-medium text-white'
-                    : 'bg-white text-[#4e5969] hover:text-[#0064c8]'
-                }`}
+                className={`alb-seg-btn ${timeFilter === t.k ? 'active' : ''}`}
               >
                 {t.label}
               </button>
             ))}
           </div>
 
-          <Button
-            className="sky-btn-outline"
-            icon={<DownloadOutlined />}
-            onClick={handleExportCsv}
-          >
+          <Button className="sky-btn-outline" icon={<DownloadOutlined />} onClick={handleExportCsv}>
             导出 CSV
           </Button>
           <Button
             className="sky-btn-outline"
             icon={<ReloadOutlined spin={loading} />}
             onClick={loadAudits}
-          >
-            刷新
-          </Button>
+            title="刷新"
+          />
         </div>
       </div>
 
-      {/* 4 Structured ActionTrail Audit KPI Cards (Zero Letter Avatars) */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="sky-panel flex flex-col justify-between p-4">
-          <div className="mb-2 flex items-center justify-between text-[12px] text-[#646a73]">
-            <span>审计事件总数</span>
-            <span className="sky-meta-badge sky-meta-badge-primary">
-              {timeFilter === 'today'
-                ? '今天'
-                : timeFilter === '7d'
-                ? '近 7 天'
-                : timeFilter === '30d'
-                ? '近 30 天'
-                : '全量'}
-            </span>
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <span className="mono-num text-[24px] font-semibold leading-tight text-[#1d2129]">
-                {stats.totalInWindow}
-              </span>
-              <span className="ml-1 text-[12px] text-[#86909c]">条</span>
-            </div>
-            <div className="flex h-[24px] items-end gap-[3px]">
-              {stats.allBars.map((h, i) => (
-                <span
-                  key={i}
-                  className="inline-block w-[5px] rounded-t-[2px]"
-                  style={{
-                    height: `${h}px`,
-                    backgroundColor: h >= 16 ? '#0064c8' : '#b3d4ff'
-                  }}
-                />
-              ))}
-            </div>
-          </div>
-          <div className="mt-2.5 flex items-center justify-between border-t border-[#f0f2f5] pt-2 text-[11px] text-[#646a73]">
-            <span>
-              今日新增 <strong className="mono-num text-[#1d2129]">{stats.todayCount}</strong>
-            </span>
-            <span>
-              历史总计 <strong className="mono-num text-[#1d2129]">{total}</strong>
-            </span>
-          </div>
-        </div>
-
-        <div className="sky-panel flex flex-col justify-between p-4">
-          <div className="mb-2 flex items-center justify-between text-[12px] text-[#646a73]">
-            <span>配置变更与流量调度</span>
-            <span className="audit-act-tag audit-act-change" style={{ height: 20 }}>
-              高频关注
-            </span>
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <span className="mono-num text-[24px] font-semibold leading-tight text-[#1d2129]">
-                {stats.changeCount + stats.trafficCount}
-              </span>
-              <span className="ml-1 text-[12px] text-[#86909c]">次</span>
-            </div>
-            <div className="flex h-[24px] items-end gap-[3px]">
-              {stats.changeBars.map((h, i) => (
-                <span
-                  key={i}
-                  className="inline-block w-[5px] rounded-t-[2px]"
-                  style={{
-                    height: `${h}px`,
-                    backgroundColor: h >= 14 ? '#0064c8' : '#b3d4ff'
-                  }}
-                />
-              ))}
-            </div>
-          </div>
-          <div className="mt-2.5 flex items-center justify-between border-t border-[#f0f2f5] pt-2 text-[11px] text-[#646a73]">
-            <span>
-              规则与组变更 <strong className="mono-num text-[#1d2129]">{stats.changeCount}</strong>
-            </span>
-            <span>
-              实时流量调控 <strong className="mono-num text-[#1d2129]">{stats.trafficCount}</strong>
-            </span>
-          </div>
-        </div>
-
-        <div className="sky-panel flex flex-col justify-between p-4">
-          <div className="mb-2 flex items-center justify-between text-[12px] text-[#646a73]">
-            <span>执行失败事件</span>
-            <SkylineStatus
-              status={stats.failCount > 0 ? 'failed' : 'success'}
-              tone={stats.failCount > 0 ? 'error' : 'success'}
-              text={stats.failCount > 0 ? '需排查' : '无失败'}
-            />
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <span
-                className="mono-num text-[24px] font-semibold leading-tight"
-                style={{ color: stats.failCount > 0 ? '#cb2634' : '#1d2129' }}
-              >
-                {stats.failCount}
-              </span>
-              <span className="ml-1 text-[12px] text-[#86909c]">条</span>
-            </div>
-            <div className="flex h-[24px] items-end gap-[3px]">
-              {stats.failBars.map((h, i) => (
-                <span
-                  key={i}
-                  className="inline-block w-[5px] rounded-t-[2px]"
-                  style={{
-                    height: `${h}px`,
-                    backgroundColor: stats.failCount > 0 && h > 4 ? '#f53f3f' : '#e5e6eb'
-                  }}
-                />
-              ))}
-            </div>
-          </div>
-          <div className="mt-2.5 flex items-center justify-between border-t border-[#f0f2f5] pt-2 text-[11px] text-[#646a73]">
-            <span>
-              最近失败 <strong className="mono-num text-[#1d2129]">{stats.latestFailTime}</strong>
-            </span>
-            {stats.failCount > 0 ? (
-              <button
-                type="button"
-                onClick={() => setCategory(category === 'failed' ? 'all' : 'failed')}
-                className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium text-[#0064c8] hover:underline"
-              >
-                {category === 'failed' ? '显示全部' : '仅看失败'}
-              </button>
-            ) : (
-              <span>全部正常</span>
-            )}
-          </div>
-        </div>
-
-        <div className="sky-panel flex flex-col justify-between p-4">
-          <div className="mb-2 flex items-center justify-between text-[12px] text-[#646a73]">
-            <span>活跃操作账号</span>
-            <span className="audit-act-tag audit-act-auth" style={{ height: 20 }}>
-              已鉴权
-            </span>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <div>
-              <span className="mono-num text-[24px] font-semibold leading-tight text-[#1d2129]">
-                {stats.distinctUsers}
-              </span>
-              <span className="ml-1 text-[12px] text-[#86909c]">人</span>
-            </div>
-            <span className="mono-num text-[12px] font-medium text-[#4e5969]">{stats.topUser}</span>
-          </div>
-          <div className="mt-2.5 flex items-center justify-between border-t border-[#f0f2f5] pt-2 text-[11px] text-[#646a73]">
-            <span>
-              最活跃 <strong className="mono-num text-[#1d2129]">{stats.topUser}</strong>
-            </span>
-            <span>
-              来源 <strong className="mono-num text-[#1d2129]">{stats.latestIp}</strong>
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Category Filter Pills + Structured Table */}
+      {/* Category Filter + Table */}
       <div className="sky-panel overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#eff1f5] px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="pc-toolbar-bar">
+          <div className="alb-seg-group flex-wrap">
             {[
-              { k: 'all' as const, label: `全部事件 (${stats.totalInWindow})`, danger: false },
+              { k: 'all' as const, label: `全部 (${stats.totalInWindow})`, danger: false },
               { k: 'change' as const, label: `配置变更 (${stats.changeCount})`, danger: false },
               { k: 'traffic' as const, label: `流量调度 (${stats.trafficCount})`, danger: false },
               { k: 'sync' as const, label: `节点同步 (${stats.syncCount})`, danger: false },
               { k: 'auth' as const, label: `登录与权限 (${stats.authCount})`, danger: false },
-              { k: 'failed' as const, label: `执行失败 (${stats.failCount})`, danger: true }
-            ].map((p) => {
-              const active = category === p.k
-              return (
-                <button
-                  key={p.k}
-                  type="button"
-                  onClick={() => setCategory(p.k)}
-                  className={`inline-flex h-[26px] cursor-pointer items-center gap-1.5 rounded-[3px] border px-2.5 text-[12px] transition-colors ${
-                    p.danger
-                      ? active
-                        ? 'border-[#f53f3f] bg-[#ffece8] font-semibold text-[#cb2634]'
-                        : 'border-[#ffccc7] bg-[#fff5f5] text-[#cb2634] hover:border-[#f53f3f]'
-                      : active
-                      ? 'border-[#b3d4ff] bg-[#e8f3ff] font-semibold text-[#0064c8]'
-                      : 'border-[#dce1e9] bg-white text-[#4e5969] hover:border-[#b3d4ff]'
-                  }`}
-                >
-                  {p.danger && (
-                    <span className="inline-block h-[6px] w-[6px] rounded-full bg-[#f53f3f]" />
-                  )}
-                  <span>{p.label}</span>
-                </button>
-              )
-            })}
+              { k: 'failed' as const, label: `失败 (${stats.failCount})`, danger: true }
+            ].map((p) => (
+              <button
+                key={p.k}
+                type="button"
+                onClick={() => setCategory(p.k)}
+                className={`alb-seg-btn ${p.danger ? 'danger-btn' : ''} ${
+                  category === p.k ? 'active' : ''
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-[12px] text-[#646a73]">关键字</span>
-            <Input
-              size="small"
-              style={{ width: 190, height: 28 }}
-              prefix={<SearchOutlined style={{ color: '#86909c' }} />}
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              allowClear
-            />
-          </div>
+          <Input
+            size="middle"
+            style={{ width: 200 }}
+            prefix={<SearchOutlined className="pc-text-muted" />}
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            allowClear
+          />
         </div>
 
         <Table<AuditLogItem>
           rowKey="id"
           loading={loading}
           tableLayout="auto"
+          scroll={{ x: 'max-content' }}
           rowClassName={(r) => (r.status === 'failed' ? 'audit-row-failed' : '')}
           pagination={{ pageSize: 20, showSizeChanger: false }}
           dataSource={filteredItems}
@@ -495,20 +312,20 @@ export const AuditLogsPage: React.FC = () => {
             {
               title: '操作时间',
               dataIndex: 'created_at',
-              width: 148,
+              width: 158,
               render: (v: string | null) => (
-                <span className="mono-num whitespace-nowrap text-[12px] text-[#4e5969]">
+                <span className="mono-num whitespace-nowrap text-[12.5px] pc-text-sec">
                   {formatLocalTime(v)}
                 </span>
               )
             },
             {
-              title: '操作账号 / IP',
-              width: 118,
+              title: '操作账号',
+              width: 128,
               render: (_, r) => (
                 <div className="whitespace-nowrap">
-                  <div className="font-semibold text-[#1d2129]">{r.username}</div>
-                  <div className="mono-num mt-0.5 text-[11px] text-[#86909c]">
+                  <div className="font-semibold pc-text">{r.username}</div>
+                  <div className="mono-num mt-0.5 text-[11.5px] pc-text-muted">
                     {r.client_ip || '-'}
                   </div>
                 </div>
@@ -516,7 +333,7 @@ export const AuditLogsPage: React.FC = () => {
             },
             {
               title: '操作行为',
-              width: 124,
+              width: 132,
               render: (_, r) => {
                 const cat = classifyAction(r)
                 return (
@@ -528,24 +345,22 @@ export const AuditLogsPage: React.FC = () => {
             },
             {
               title: '操作对象',
-              width: 145,
+              width: 150,
               ellipsis: true,
               render: (_, r) => (
-                <span className="font-medium text-[#1d2129]">
+                <span className="font-medium pc-text">
                   {r.resource_label || r.resource || '-'}
                 </span>
               )
             },
             {
-              title: '变更摘要与上下文',
+              title: '变更摘要',
               render: (_, r) => {
                 const chips = splitDetailChips(r.detail_label || r.detail || '')
-                if (chips.length === 0) {
-                  return <span className="text-[#86909c]">-</span>
-                }
+                if (chips.length === 0) return <span className="pc-text-faint">-</span>
                 const isFail = r.status === 'failed'
                 return (
-                  <div className="flex flex-wrap items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {chips.map((c, idx) => (
                       <span key={idx} className={`audit-kv-chip ${isFail ? 'err' : ''}`}>
                         {c}
@@ -558,12 +373,12 @@ export const AuditLogsPage: React.FC = () => {
             {
               title: '结果',
               dataIndex: 'status',
-              width: 76,
+              width: 86,
               render: (s: string) => <SkylineStatus status={s} />
             },
             {
               title: '详情',
-              width: 54,
+              width: 64,
               align: 'right',
               render: (_, r) => (
                 <Button
@@ -580,12 +395,10 @@ export const AuditLogsPage: React.FC = () => {
         />
       </div>
 
-      {/* Audit Event Detail Drawer */}
+      {/* Audit Detail Drawer */}
       <Drawer
         title={
-          inspectItem
-            ? `审计事件详情：${inspectItem.action_label || inspectItem.action}`
-            : '审计事件详情'
+          inspectItem ? `${inspectItem.action_label || inspectItem.action}` : '审计详情'
         }
         width={500}
         open={inspectItem !== null}
@@ -593,13 +406,19 @@ export const AuditLogsPage: React.FC = () => {
       >
         {inspectItem && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between rounded-[4px] border border-[#e5e6eb] bg-[#fafbfd] px-3.5 py-2.5">
+            <div
+              className="flex items-center justify-between rounded-[10px] border px-4 py-3"
+              style={{
+                borderColor: 'var(--pc-border)',
+                background: 'var(--pc-surface-subtle)'
+              }}
+            >
               <div>
-                <div className="text-[13px] font-semibold text-[#1d2129]">
+                <div className="text-[14px] font-semibold pc-text">
                   {inspectItem.action_label || inspectItem.action}
                 </div>
-                <div className="mono-num mt-0.5 text-[11px] text-[#86909c]">
-                  事件编号 #AUD-{String(inspectItem.id).padStart(4, '0')} ·{' '}
+                <div className="mono-num mt-0.5 text-[11.5px] pc-text-muted">
+                  #AUD-{String(inspectItem.id).padStart(4, '0')} ·{' '}
                   {formatLocalTime(inspectItem.created_at)}
                 </div>
               </div>
@@ -607,42 +426,47 @@ export const AuditLogsPage: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-[4px] border border-[#eaedf2] bg-[#f8f9fc] p-3">
-                <div className="text-[11px] text-[#86909c]">操作账号</div>
-                <div className="mono-num mt-1 text-[13px] font-semibold text-[#1d2129]">
-                  {inspectItem.username}
+              {[
+                { label: '操作账号', val: inspectItem.username, mono: true },
+                { label: '来源 IP', val: inspectItem.client_ip || '-', mono: true },
+                {
+                  label: '操作对象',
+                  val: inspectItem.resource_label || inspectItem.resource || '-',
+                  mono: false
+                },
+                { label: '事件编码', val: inspectItem.action, mono: true }
+              ].map((cell) => (
+                <div
+                  key={cell.label}
+                  className="rounded-[10px] border p-3"
+                  style={{
+                    borderColor: 'var(--pc-border)',
+                    background: 'var(--pc-surface-subtle)'
+                  }}
+                >
+                  <div className="text-[11.5px] pc-text-muted">{cell.label}</div>
+                  <div
+                    className={`${cell.mono ? 'mono-num' : ''} mt-1 text-[13px] font-semibold pc-text`}
+                  >
+                    {cell.val}
+                  </div>
                 </div>
-              </div>
-              <div className="rounded-[4px] border border-[#eaedf2] bg-[#f8f9fc] p-3">
-                <div className="text-[11px] text-[#86909c]">客户端来源 IP</div>
-                <div className="mono-num mt-1 text-[13px] font-semibold text-[#1d2129]">
-                  {inspectItem.client_ip || '-'}
-                </div>
-              </div>
-              <div className="rounded-[4px] border border-[#eaedf2] bg-[#f8f9fc] p-3">
-                <div className="text-[11px] text-[#86909c]">操作对象</div>
-                <div className="mt-1 text-[13px] font-semibold text-[#1d2129]">
-                  {inspectItem.resource_label || inspectItem.resource || '-'}
-                </div>
-              </div>
-              <div className="rounded-[4px] border border-[#eaedf2] bg-[#f8f9fc] p-3">
-                <div className="text-[11px] text-[#86909c]">事件编码</div>
-                <div className="mono-num mt-1 text-[12px] font-medium text-[#4e5969]">
-                  {inspectItem.action}
-                </div>
+              ))}
+            </div>
+
+            <div>
+              <div className="mb-1.5 text-[12.5px] font-semibold pc-text">行为摘要</div>
+              <div
+                className="rounded-[10px] border p-3 text-[12.5px] leading-relaxed pc-text-sec"
+                style={{ borderColor: 'var(--pc-border)' }}
+              >
+                {inspectItem.detail_label || inspectItem.detail || '-'}
               </div>
             </div>
 
             <div>
-              <div className="mb-1.5 text-[12px] font-semibold text-[#1d2129]">中文行为摘要</div>
-              <div className="rounded-[4px] border border-[#e5e6eb] bg-white p-3 text-[12px] leading-relaxed text-[#2c3545]">
-                {inspectItem.detail_label || inspectItem.detail || '无附加明细'}
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-1.5 text-[12px] font-semibold text-[#1d2129]">原始审计元数据</div>
-              <pre className="mono-num m-0 overflow-auto rounded-[4px] bg-[#1d2330] p-3 text-[11px] leading-relaxed text-[#cbd5e1]">
+              <div className="mb-1.5 text-[12.5px] font-semibold pc-text">原始元数据</div>
+              <pre className="mono-num m-0 overflow-auto rounded-[10px] bg-[#121620] p-3.5 text-[11.5px] leading-relaxed text-[#cbd5e1]">
                 {JSON.stringify(
                   {
                     id: inspectItem.id,

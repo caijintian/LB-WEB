@@ -1,6 +1,7 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { Spin } from 'antd'
+import { App as AntdApp, Spin } from 'antd'
+import { setApiErrorNotifier } from './api/client'
 import { Layout } from './components/Layout'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { ClusterProvider } from './context/ClusterContext'
@@ -19,7 +20,10 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   const { user, loading } = useAuth()
   if (loading) {
     return (
-      <div className="flex h-screen items-center justify-center bg-[#f0f2f5]">
+      <div
+        className="flex h-screen items-center justify-center"
+        style={{ background: 'var(--pc-canvas)' }}
+      >
         <Spin />
       </div>
     )
@@ -29,6 +33,15 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 }
 
 export const App: React.FC = () => {
+  const { message } = AntdApp.useApp()
+
+  useEffect(() => {
+    setApiErrorNotifier((msg) => {
+      message.error(msg)
+    })
+    return () => setApiErrorNotifier(null)
+  }, [message])
+
   return (
     <AuthProvider>
       <BrowserRouter>

@@ -13,13 +13,15 @@ import {
   Radio,
   Select,
   Space,
-  Switch,
   Table,
   Tabs
 } from 'antd'
 import { api } from '../api/client'
 import { InlineDotStatus, SoftTag, type SoftTone } from '../components/skyline/CloudBadges'
 import { SkylineTableToolbar } from '../components/skyline/SkylineTableToolbar'
+import { useAuth } from '../context/AuthContext'
+import { useCluster } from '../context/ClusterContext'
+import type { NotifyChannelItem, PermissionGroup, RoleItem, User } from '../types'
 
 function getRoleTone(code: string): SoftTone {
   if (code === 'super_admin') return 'blue'
@@ -27,15 +29,12 @@ function getRoleTone(code: string): SoftTone {
   if (code === 'sre_ops' || code === 'traffic_duty') return 'green'
   return 'slate'
 }
-import { useAuth } from '../context/AuthContext'
-import { useCluster } from '../context/ClusterContext'
-import type { NotifyChannelItem, PermissionGroup, RoleItem, User } from '../types'
 
 const CHANNEL_LABELS: Record<string, string> = {
   wecom: '企业微信',
   dingtalk: '钉钉',
   feishu: '飞书',
-  webhook: '通用 Webhook'
+  webhook: 'Webhook'
 }
 
 export const SystemPage: React.FC = () => {
@@ -52,7 +51,6 @@ export const SystemPage: React.FC = () => {
   const [channels, setChannels] = useState<NotifyChannelItem[]>([])
   const [loading, setLoading] = useState(false)
 
-  // User Create/Edit Drawer
   const [userDrawerOpen, setUserDrawerOpen] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
   const [userForm] = Form.useForm()
@@ -60,22 +58,18 @@ export const SystemPage: React.FC = () => {
   const watchRoleCode = Form.useWatch('role', userForm) || 'sre_ops'
   const watchScopeType = Form.useWatch('scope_type', userForm) || 'all'
 
-  // Reset Password Modal
   const [pwdUser, setPwdUser] = useState<User | null>(null)
   const [pwdForm] = Form.useForm()
   const [pwdSaving, setPwdSaving] = useState(false)
 
-  // Role Permission Matrix State
   const [selectedRoleId, setSelectedRoleId] = useState<number | null>(null)
   const [draftPerms, setDraftPerms] = useState<string[]>([])
   const [roleSaving, setRoleSaving] = useState(false)
 
-  // Create Custom Role Modal
   const [newRoleOpen, setNewRoleOpen] = useState(false)
   const [newRoleForm] = Form.useForm()
   const [newRoleSaving, setNewRoleSaving] = useState(false)
 
-  // Notify Channel Drawer
   const [chOpen, setChOpen] = useState(false)
   const [chForm] = Form.useForm()
 
@@ -132,17 +126,15 @@ export const SystemPage: React.FC = () => {
 
   const roleMap = useMemo(() => Object.fromEntries(roles.map((r) => [r.code, r])), [roles])
 
-  const selectedFormRole = roleMap[watchRoleCode]
-
   const formatScopeText = (u: User): string => {
     if (u.role === 'super_admin' || u.scope_type === 'all') return '全部实例'
     if (u.scope_type === 'groups') {
-      return u.scope_values.length > 0 ? `分组：${u.scope_values.join('、')}` : '未指定分组'
+      return u.scope_values.length > 0 ? `分组：${u.scope_values.join('、')}` : '-'
     }
     if (u.scope_type === 'instances') {
-      if (u.scope_values.length === 0) return '未指定实例'
+      if (u.scope_values.length === 0) return '-'
       const names = u.scope_values.map((id) => clusterNameMap[String(id)] || `实例#${id}`)
-      return `指定实例：${names.join('、')}`
+      return names.join('、')
     }
     return '全部实例'
   }
@@ -150,11 +142,7 @@ export const SystemPage: React.FC = () => {
   const openCreateUser = () => {
     setEditingUser(null)
     userForm.resetFields()
-    userForm.setFieldsValue({
-      role: 'sre_ops',
-      scope_type: 'all',
-      scope_values: []
-    })
+    userForm.setFieldsValue({ role: 'sre_ops', scope_type: 'all', scope_values: [] })
     setUserDrawerOpen(true)
   }
 
@@ -185,14 +173,14 @@ export const SystemPage: React.FC = () => {
       }
       if (editingUser) {
         await api.put(`/auth/users/${editingUser.id}`, payload)
-        message.success(`账号 ${editingUser.username} 权限配置已更新`)
+        message.success('权限已更新')
       } else {
         await api.post('/auth/users', {
           username: values.username,
           password: values.password,
           ...payload
         })
-        message.success(`账号 ${values.username} 已创建`)
+        message.success('账号已创建')
       }
       setUserDrawerOpen(false)
       await loadAll()
@@ -210,7 +198,7 @@ export const SystemPage: React.FC = () => {
     setPwdSaving(true)
     try {
       await api.put(`/auth/users/${pwdUser.id}`, { password: values.password })
-      message.success(`账号 ${pwdUser.username} 登录密码已重置`)
+      message.success('密码已重置')
       setPwdUser(null)
       pwdForm.resetFields()
     } finally {
@@ -220,7 +208,7 @@ export const SystemPage: React.FC = () => {
 
   const handleDeleteUser = async (u: User) => {
     await api.delete(`/auth/users/${u.id}`)
-    message.success(`账号 ${u.username} 已删除`)
+    message.success('已删除')
     await loadAll()
   }
 
@@ -246,7 +234,7 @@ export const SystemPage: React.FC = () => {
     setRoleSaving(true)
     try {
       await api.put(`/auth/roles/${selectedRole.id}`, { permissions: draftPerms })
-      message.success(`角色「${selectedRole.name}」的权限配置已保存并即时生效`)
+      message.success('权限已保存')
       await loadAll()
       await refreshMe()
     } finally {
@@ -264,7 +252,7 @@ export const SystemPage: React.FC = () => {
         description: values.description || '',
         permissions: tpl ? tpl.permissions : ['monitor:view', 'lb:view']
       })
-      message.success(`自定义角色「${res.data.name}」已创建`)
+      message.success('角色已创建')
       setNewRoleOpen(false)
       newRoleForm.resetFields()
       await loadAll()
@@ -276,13 +264,13 @@ export const SystemPage: React.FC = () => {
 
   const handleDeleteRole = async (role: RoleItem) => {
     await api.delete(`/auth/roles/${role.id}`)
-    message.success(`自定义角色「${role.name}」已删除`)
+    message.success('角色已删除')
     await loadAll()
   }
 
   const onCreateChannel = async (values: any) => {
     await api.post('/governance/notifications', { ...values, enabled: true })
-    message.success('告警通知渠道已添加')
+    message.success('渠道已添加')
     setChOpen(false)
     chForm.resetFields()
     await loadAll()
@@ -293,9 +281,12 @@ export const SystemPage: React.FC = () => {
       ? [
           {
             key: 'users',
-            label: `平台账号与实例授权 (${users.length})`,
+            label: `平台账号 (${users.length})`,
             children: (
-              <div className="border border-[#e4e8f0]">
+              <div
+                className="overflow-hidden rounded-[10px] border"
+                style={{ borderColor: 'var(--pc-border)' }}
+              >
                 <SkylineTableToolbar
                   leftActions={
                     <Button type="primary" icon={<PlusOutlined />} onClick={openCreateUser}>
@@ -312,43 +303,35 @@ export const SystemPage: React.FC = () => {
                   dataSource={users}
                   columns={[
                     {
-                      title: '登录账号',
+                      title: '账号',
                       dataIndex: 'username',
                       width: 140,
-                      render: (v: string) => (
-                        <span className="mono-num font-semibold text-[#181d28]">{v}</span>
-                      )
+                      render: (v: string) => <span className="mono-num font-semibold pc-text">{v}</span>
                     },
+                    { title: '姓名', dataIndex: 'display_name', width: 140 },
                     {
-                      title: '显示姓名',
-                      dataIndex: 'display_name',
-                      width: 140
-                    },
-                    {
-                      title: '绑定角色',
-                      width: 185,
+                      title: '角色',
+                      width: 180,
                       render: (_, r) => (
                         <SoftTag tone={getRoleTone(r.role)}>{r.role_name || r.role}</SoftTag>
                       )
                     },
                     {
-                      title: '管辖实例范围',
+                      title: '实例范围',
                       ellipsis: true,
-                      render: (_, r) => (
-                        <span className="text-[12px] text-[#4e5969]">{formatScopeText(r)}</span>
-                      )
+                      render: (_, r) => <span className="pc-text-sec">{formatScopeText(r)}</span>
                     },
                     {
                       title: '状态',
                       dataIndex: 'is_active',
                       width: 96,
                       render: (v: boolean) => (
-                        <InlineDotStatus active={v} activeText="正常" inactiveText="已禁用" />
+                        <InlineDotStatus active={v} activeText="正常" inactiveText="禁用" />
                       )
                     },
                     {
                       title: '操作',
-                      width: 245,
+                      width: 230,
                       align: 'right',
                       render: (_, r) => (
                         <div className="whitespace-nowrap">
@@ -358,7 +341,7 @@ export const SystemPage: React.FC = () => {
                             style={{ padding: 0 }}
                             onClick={() => openEditUser(r)}
                           >
-                            编辑权限
+                            权限
                           </Button>
                           <span className="ali-sep">|</span>
                           <Button
@@ -376,34 +359,23 @@ export const SystemPage: React.FC = () => {
                             <>
                               <span className="ali-sep">|</span>
                               <Popconfirm
-                                title={
-                                  r.is_active
-                                    ? `确认禁用账号 ${r.username}？`
-                                    : `确认启用账号 ${r.username}？`
-                                }
+                                title={r.is_active ? '确认禁用？' : '确认启用？'}
                                 onConfirm={async () => {
                                   await api.put(`/auth/users/${r.id}`, { is_active: !r.is_active })
-                                  message.success(
-                                    r.is_active
-                                      ? `已禁用账号 ${r.username}`
-                                      : `已启用账号 ${r.username}`
-                                  )
+                                  message.success(r.is_active ? '已禁用' : '已启用')
                                   await loadAll()
                                 }}
                               >
                                 <Button
                                   type="link"
                                   size="small"
-                                  style={{ padding: 0, color: '#4e5969' }}
+                                  style={{ padding: 0, color: 'var(--pc-text-secondary)' }}
                                 >
                                   {r.is_active ? '禁用' : '启用'}
                                 </Button>
                               </Popconfirm>
                               <span className="ali-sep">|</span>
-                              <Popconfirm
-                                title={`确认永久删除账号 ${r.username}？`}
-                                onConfirm={() => handleDeleteUser(r)}
-                              >
+                              <Popconfirm title="确认删除？" onConfirm={() => handleDeleteUser(r)}>
                                 <Button type="link" size="small" danger style={{ padding: 0 }}>
                                   删除
                                 </Button>
@@ -420,14 +392,22 @@ export const SystemPage: React.FC = () => {
           },
           {
             key: 'roles',
-            label: `角色与细粒度权限矩阵 (${roles.length})`,
+            label: `角色权限 (${roles.length})`,
             children: (
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-                {/* Left Roles List */}
-                <div className="border border-[#e4e8f0] bg-white lg:col-span-4">
-                  <div className="flex items-center justify-between border-b border-[#e4e8f0] bg-[#f7f8fa] px-3.5 py-2.5">
-                    <span className="text-[12px] font-semibold text-[#181d28]">
-                      运维角色列表 ({roles.length})
+                <div
+                  className="overflow-hidden rounded-[10px] border lg:col-span-4"
+                  style={{ borderColor: 'var(--pc-border)' }}
+                >
+                  <div
+                    className="flex items-center justify-between px-4 py-3"
+                    style={{
+                      background: 'var(--pc-surface-subtle)',
+                      borderBottom: '1px solid var(--pc-border)'
+                    }}
+                  >
+                    <span className="text-[13px] font-semibold pc-text">
+                      角色列表 ({roles.length})
                     </span>
                     <Button
                       type="primary"
@@ -438,36 +418,34 @@ export const SystemPage: React.FC = () => {
                         setNewRoleOpen(true)
                       }}
                     >
-                      新建自定义角色
+                      新建角色
                     </Button>
                   </div>
-                  <div className="divide-y divide-[#eef1f6]">
+                  <div>
                     {roles.map((r) => {
                       const active = r.id === selectedRoleId
                       return (
                         <div
                           key={r.id}
                           onClick={() => setSelectedRoleId(r.id)}
-                          className={`cursor-pointer px-3.5 py-3 transition-colors ${
-                            active
-                              ? 'border-l-[3px] border-l-[#0064c8] bg-[#e8f3ff]/60'
-                              : 'border-l-[3px] border-l-transparent hover:bg-[#f7f8fa]'
-                          }`}
+                          className="cursor-pointer px-4 py-3 transition-colors"
+                          style={{
+                            borderBottom: '1px solid var(--pc-border-subtle)',
+                            borderLeft: active
+                              ? '3px solid var(--pc-brand)'
+                              : '3px solid transparent',
+                            background: active ? 'var(--pc-brand-soft)' : 'transparent'
+                          }}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[13px] font-semibold text-[#181d28]">
-                              {r.name}
-                            </span>
+                            <span className="text-[13.5px] font-semibold pc-text">{r.name}</span>
                             <SoftTag tone={r.is_builtin ? 'slate' : 'blue'}>
                               {r.is_builtin ? '内置' : '自定义'}
                             </SoftTag>
                           </div>
-                          <div className="mt-1 line-clamp-2 text-[11px] leading-[1.5] text-[#647084]">
-                            {r.description || '自定义权限组合角色'}
-                          </div>
-                          <div className="mono-num mt-1.5 flex items-center justify-between text-[11px] text-[#7b8698]">
-                            <span>已授 {r.permissions.length} 项权限</span>
-                            <span>{r.user_count} 个账号</span>
+                          <div className="mono-num mt-1.5 flex items-center justify-between text-[11.5px] pc-text-muted">
+                            <span>{r.permissions.length} 项权限</span>
+                            <span>{r.user_count} 账号</span>
                           </div>
                         </div>
                       )
@@ -475,38 +453,41 @@ export const SystemPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Right Permission Matrix */}
-                <div className="border border-[#e4e8f0] bg-white lg:col-span-8">
+                <div
+                  className="overflow-hidden rounded-[10px] border lg:col-span-8"
+                  style={{ borderColor: 'var(--pc-border)' }}
+                >
                   {!selectedRole ? (
                     <div className="py-16">
-                      <Empty description="请在左侧选择一个角色查看权限矩阵" />
+                      <Empty description="请选择角色" />
                     </div>
                   ) : (
                     <>
-                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4e8f0] bg-[#f7f8fa] px-4 py-3">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <SafetyOutlined className="text-[#0064c8]" />
-                            <span className="text-[14px] font-semibold text-[#181d28]">
-                              {selectedRole.name}
-                            </span>
-                            <SoftTag tone="blue" className="mono-num">
-                              已勾选 {draftPerms.length} / 18 项权限
-                            </SoftTag>
-                          </div>
-                          <div className="mt-1 text-[12px] text-[#5f6b7d]">
-                            {selectedRole.description || '可按业务需要自由勾选功能操作权限，保存后即时对关联账号生效'}
-                          </div>
+                      <div
+                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                        style={{
+                          background: 'var(--pc-surface-subtle)',
+                          borderBottom: '1px solid var(--pc-border)'
+                        }}
+                      >
+                        <div className="flex items-center gap-2">
+                          <SafetyOutlined className="pc-text-brand" />
+                          <span className="text-[14px] font-semibold pc-text">
+                            {selectedRole.name}
+                          </span>
+                          <SoftTag tone="blue" className="mono-num">
+                            {draftPerms.length} / 18
+                          </SoftTag>
                         </div>
 
                         <Space size={8}>
                           {!selectedRole.is_builtin && (
                             <Popconfirm
-                              title={`确认删除自定义角色「${selectedRole.name}」？`}
+                              title="确认删除该角色？"
                               onConfirm={() => handleDeleteRole(selectedRole)}
                             >
                               <Button danger size="small">
-                                删除角色
+                                删除
                               </Button>
                             </Popconfirm>
                           )}
@@ -517,9 +498,7 @@ export const SystemPage: React.FC = () => {
                             loading={roleSaving}
                             onClick={handleSaveRolePerms}
                           >
-                            {selectedRole.code === 'super_admin'
-                              ? '超管固定全权'
-                              : '保存角色权限'}
+                            {selectedRole.code === 'super_admin' ? '全权锁定' : '保存权限'}
                           </Button>
                         </Space>
                       </div>
@@ -536,9 +515,16 @@ export const SystemPage: React.FC = () => {
                           return (
                             <div
                               key={grp.group}
-                              className="rounded-[4px] border border-[#e4e8f0] bg-white"
+                              className="overflow-hidden rounded-[10px] border"
+                              style={{ borderColor: 'var(--pc-border)' }}
                             >
-                              <div className="flex items-center justify-between border-b border-[#eef1f6] bg-[#fafbfd] px-3 py-2">
+                              <div
+                                className="flex items-center justify-between px-3.5 py-2.5"
+                                style={{
+                                  background: 'var(--pc-surface-subtle)',
+                                  borderBottom: '1px solid var(--pc-border-subtle)'
+                                }}
+                              >
                                 <Checkbox
                                   checked={allChecked}
                                   indeterminate={indeterminate}
@@ -547,17 +533,17 @@ export const SystemPage: React.FC = () => {
                                     handleToggleGroupPerms(groupCodes, e.target.checked)
                                   }
                                 >
-                                  <span className="text-[12px] font-semibold text-[#181d28]">
+                                  <span className="text-[12.5px] font-semibold pc-text">
                                     {grp.group}
                                   </span>
                                 </Checkbox>
-                                <span className="mono-num text-[11px] text-[#7b8698]">
+                                <span className="mono-num text-[11.5px] pc-text-muted">
                                   {checkedCount}/{groupCodes.length}
                                 </span>
                               </div>
-                              <div className="space-y-2 p-3">
+                              <div className="space-y-2 p-3.5">
                                 {grp.items.map((item) => (
-                                  <div key={item.code} className="flex items-start justify-between gap-2">
+                                  <div key={item.code}>
                                     <Checkbox
                                       checked={draftPerms.includes(item.code)}
                                       disabled={locked}
@@ -565,7 +551,7 @@ export const SystemPage: React.FC = () => {
                                         handleTogglePerm(item.code, e.target.checked)
                                       }
                                     >
-                                      <span className="text-[12px] text-[#2c3545]">
+                                      <span className="text-[12.5px] pc-text-sec">
                                         {item.label}
                                       </span>
                                     </Checkbox>
@@ -588,9 +574,12 @@ export const SystemPage: React.FC = () => {
       ? [
           {
             key: 'notify',
-            label: `告警通知渠道 (${channels.length})`,
+            label: `告警通知 (${channels.length})`,
             children: (
-              <div className="border border-[#e4e8f0]">
+              <div
+                className="overflow-hidden rounded-[10px] border"
+                style={{ borderColor: 'var(--pc-border)' }}
+              >
                 <SkylineTableToolbar
                   leftActions={
                     <Button
@@ -602,7 +591,7 @@ export const SystemPage: React.FC = () => {
                         setChOpen(true)
                       }}
                     >
-                      新建通知渠道
+                      新建渠道
                     </Button>
                   }
                   onRefresh={loadAll}
@@ -617,10 +606,10 @@ export const SystemPage: React.FC = () => {
                     {
                       title: '渠道名称',
                       dataIndex: 'name',
-                      render: (v: string) => <span className="font-medium text-[#181d28]">{v}</span>
+                      render: (v: string) => <span className="font-semibold pc-text">{v}</span>
                     },
                     {
-                      title: '渠道类型',
+                      title: '类型',
                       dataIndex: 'channel_type',
                       width: 130,
                       render: (v: string) => (
@@ -628,9 +617,9 @@ export const SystemPage: React.FC = () => {
                       )
                     },
                     {
-                      title: '脱敏 Webhook 地址',
+                      title: 'Webhook',
                       dataIndex: 'masked_url',
-                      render: (v: string) => <span className="mono-num text-[12px]">{v}</span>
+                      render: (v: string) => <span className="mono-num pc-text-sec">{v}</span>
                     },
                     {
                       title: '状态',
@@ -639,7 +628,7 @@ export const SystemPage: React.FC = () => {
                     },
                     {
                       title: '操作',
-                      width: 150,
+                      width: 140,
                       align: 'right',
                       render: (_, r) => (
                         <Space size={12}>
@@ -649,16 +638,16 @@ export const SystemPage: React.FC = () => {
                             style={{ padding: 0 }}
                             onClick={async () => {
                               await api.post(`/governance/notifications/${r.id}/test`)
-                              message.success('测试告警已发送')
+                              message.success('测试已发送')
                             }}
                           >
-                            发送测试
+                            测试
                           </Button>
                           <Popconfirm
-                            title="确认删除此告警渠道？"
+                            title="确认删除？"
                             onConfirm={async () => {
                               await api.delete(`/governance/notifications/${r.id}`)
-                              message.success('渠道已删除')
+                              message.success('已删除')
                               await loadAll()
                             }}
                           >
@@ -679,26 +668,26 @@ export const SystemPage: React.FC = () => {
   ]
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="m-0 text-[17px] font-semibold text-[#1d2129]">账号与权限</h1>
+        <h1 className="pc-page-title">账号与权限</h1>
       </div>
 
       <div className="sky-panel">
         <Tabs className="skyline-detail-tabs" items={tabItems} />
       </div>
 
-      {/* Create / Edit User Drawer (Clean Bottom Footer + Pure Chinese Role Names + Resource Scope) */}
+      {/* User Drawer */}
       <Drawer
-        title={editingUser ? `编辑账号权限：${editingUser.username}` : '新建平台账号'}
-        width={480}
+        title={editingUser ? `编辑权限：${editingUser.username}` : '新建账号'}
+        width={460}
         open={userDrawerOpen}
         onClose={() => setUserDrawerOpen(false)}
         footer={
           <Space>
             <Button onClick={() => setUserDrawerOpen(false)}>取消</Button>
             <Button type="primary" loading={userSaving} onClick={() => userForm.submit()}>
-              {editingUser ? '保存修改' : '确认创建'}
+              {editingUser ? '保存' : '创建'}
             </Button>
           </Space>
         }
@@ -708,7 +697,7 @@ export const SystemPage: React.FC = () => {
             <Form.Item
               label="登录账号"
               name="username"
-              rules={[{ required: true, message: '请填写登录账号' }]}
+              rules={[{ required: true, message: '请填写账号' }]}
             >
               <Input className="mono-num" disabled={editingUser !== null} />
             </Form.Item>
@@ -722,44 +711,26 @@ export const SystemPage: React.FC = () => {
               label="初始密码"
               name="password"
               rules={[
-                { required: true, message: '请设置初始密码' },
-                { min: 6, message: '密码长度不少于 6 位' }
+                { required: true, message: '请设置密码' },
+                { min: 6, message: '不少于 6 位' }
               ]}
             >
               <Input.Password />
             </Form.Item>
           )}
 
-          <Form.Item
-            label="绑定运维角色"
-            name="role"
-            rules={[{ required: true, message: '请选择角色' }]}
-          >
-            <Select
-              options={roles.map((r) => ({
-                value: r.code,
-                label: r.name
-              }))}
-            />
+          <Form.Item label="运维角色" name="role" rules={[{ required: true }]}>
+            <Select options={roles.map((r) => ({ value: r.code, label: r.name }))} />
           </Form.Item>
 
-          {selectedFormRole && (
-            <div className="mb-4 rounded-[4px] border border-[#e4e8f0] bg-[#f8fafc] px-3 py-2 text-[12px] text-[#4e5969]">
-              <div className="font-medium text-[#181d28]">
-                当前角色拥有 {selectedFormRole.permissions.length} 项细粒度权限
-              </div>
-              <div className="mt-0.5 text-[11px] text-[#647084]">
-                {selectedFormRole.description || '自定义角色权限组'}
-              </div>
-            </div>
-          )}
-
-          {watchRoleCode === 'super_admin' ? (
-            <div className="rounded-[4px] border border-[#dce8ff] bg-[#f4f8ff] px-3 py-2.5 text-[12px] text-[#2b528c]">
-              超级管理员默认管辖平台内全部负载均衡实例，无需单独划分资源范围。
-            </div>
-          ) : (
-            <div className="rounded-[4px] border border-[#e4e8f0] bg-[#fafbfd] p-3.5">
+          {watchRoleCode !== 'super_admin' && (
+            <div
+              className="rounded-[10px] border p-3.5"
+              style={{
+                borderColor: 'var(--pc-border)',
+                background: 'var(--pc-surface-subtle)'
+              }}
+            >
               <Form.Item label="管辖实例范围" name="scope_type" style={{ marginBottom: 12 }}>
                 <Radio.Group
                   optionType="button"
@@ -768,37 +739,27 @@ export const SystemPage: React.FC = () => {
                   onChange={() => userForm.setFieldValue('scope_values', [])}
                   options={[
                     { value: 'all', label: '全部实例' },
-                    { value: 'groups', label: '按自定义分组' },
-                    { value: 'instances', label: '按指定实例' }
+                    { value: 'groups', label: '按分组' },
+                    { value: 'instances', label: '按实例' }
                   ]}
                 />
               </Form.Item>
 
               {watchScopeType === 'groups' && (
-                <Form.Item
-                  label="勾选允许操作的实例分组"
-                  name="scope_values"
-                  style={{ marginBottom: 0 }}
-                >
+                <Form.Item label="允许分组" name="scope_values" style={{ marginBottom: 0 }}>
                   {groups.length > 0 ? (
                     <Checkbox.Group
                       className="grid grid-cols-2 gap-2"
                       options={groups.map((g) => ({ label: g, value: g }))}
                     />
                   ) : (
-                    <div className="text-[12px] text-[#7b8698]">
-                      当前暂无自定义分组，请先在负载均衡实例中配置分组名称或改用「按指定实例」授权。
-                    </div>
+                    <div className="text-[12px] pc-text-muted">暂无分组</div>
                   )}
                 </Form.Item>
               )}
 
               {watchScopeType === 'instances' && (
-                <Form.Item
-                  label="勾选允许访问与操作的负载均衡实例"
-                  name="scope_values"
-                  style={{ marginBottom: 0 }}
-                >
+                <Form.Item label="允许实例" name="scope_values" style={{ marginBottom: 0 }}>
                   {allClusters.length > 0 ? (
                     <Checkbox.Group
                       className="flex flex-col gap-2"
@@ -810,7 +771,7 @@ export const SystemPage: React.FC = () => {
                       }))}
                     />
                   ) : (
-                    <div className="text-[12px] text-[#7b8698]">当前平台暂无负载均衡实例</div>
+                    <div className="text-[12px] pc-text-muted">暂无实例</div>
                   )}
                 </Form.Item>
               )}
@@ -823,16 +784,16 @@ export const SystemPage: React.FC = () => {
       <Modal
         title={
           <Space size={6}>
-            <KeyOutlined className="text-[#0064c8]" />
-            <span>重置登录密码：{pwdUser?.username}</span>
+            <KeyOutlined className="pc-text-brand" />
+            <span>重置密码：{pwdUser?.username}</span>
           </Space>
         }
-        width={400}
+        width={380}
         open={pwdUser !== null}
         onCancel={() => setPwdUser(null)}
         onOk={handleResetPassword}
         confirmLoading={pwdSaving}
-        okText="确认重置"
+        okText="重置"
         cancelText="取消"
       >
         <Form form={pwdForm} layout="vertical" style={{ paddingTop: 8 }}>
@@ -841,7 +802,7 @@ export const SystemPage: React.FC = () => {
             name="password"
             rules={[
               { required: true, message: '请输入新密码' },
-              { min: 6, message: '密码长度不少于 6 位' }
+              { min: 6, message: '不少于 6 位' }
             ]}
           >
             <Input.Password />
@@ -851,46 +812,39 @@ export const SystemPage: React.FC = () => {
 
       {/* Create Custom Role Modal */}
       <Modal
-        title="新建自定义角色"
-        width={460}
+        title="新建角色"
+        width={440}
         open={newRoleOpen}
         onCancel={() => setNewRoleOpen(false)}
         onOk={handleCreateRole}
         confirmLoading={newRoleSaving}
-        okText="创建并配置权限"
+        okText="创建"
         cancelText="取消"
       >
         <Form form={newRoleForm} layout="vertical" style={{ paddingTop: 8 }}>
-          <Form.Item
-            label="角色名称"
-            name="name"
-            rules={[{ required: true, message: '请填写角色名称' }]}
-          >
+          <Form.Item label="角色名称" name="name" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
-          <Form.Item label="角色职责说明" name="description">
+          <Form.Item label="备注" name="description">
             <Input />
           </Form.Item>
-          <Form.Item label="初始权限模板（选填，创建后可在右侧自由增减）" name="template_code">
-            <Select
-              allowClear
-              options={roles.map((r) => ({ value: r.code, label: r.name }))}
-            />
+          <Form.Item label="权限模板" name="template_code">
+            <Select allowClear options={roles.map((r) => ({ value: r.code, label: r.name }))} />
           </Form.Item>
         </Form>
       </Modal>
 
-      {/* Notification Channel Drawer */}
+      {/* Notify Channel Drawer */}
       <Drawer
-        title="新建告警通知渠道"
-        width={440}
+        title="新建通知渠道"
+        width={420}
         open={chOpen}
         onClose={() => setChOpen(false)}
         footer={
           <Space>
             <Button onClick={() => setChOpen(false)}>取消</Button>
             <Button type="primary" onClick={() => chForm.submit()}>
-              保存渠道
+              保存
             </Button>
           </Space>
         }
@@ -899,17 +853,17 @@ export const SystemPage: React.FC = () => {
           <Form.Item label="渠道名称" name="name" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
-          <Form.Item label="渠道类型" name="channel_type" rules={[{ required: true }]}>
+          <Form.Item label="类型" name="channel_type" rules={[{ required: true }]}>
             <Select
               options={[
                 { value: 'wecom', label: '企业微信' },
                 { value: 'dingtalk', label: '钉钉' },
                 { value: 'feishu', label: '飞书' },
-                { value: 'webhook', label: '通用 Webhook' }
+                { value: 'webhook', label: 'Webhook' }
               ]}
             />
           </Form.Item>
-          <Form.Item label="Webhook 地址" name="webhook_url" rules={[{ required: true }]}>
+          <Form.Item label="Webhook URL" name="webhook_url" rules={[{ required: true }]}>
             <Input className="mono-num" />
           </Form.Item>
         </Form>

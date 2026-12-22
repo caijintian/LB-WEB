@@ -1,23 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
-import {
-  AuditOutlined,
-  ClusterOutlined,
-  DownOutlined,
-  KeyOutlined,
-  LineChartOutlined,
-  LogoutOutlined,
-  NodeIndexOutlined,
-  SafetyCertificateOutlined,
-  SearchOutlined,
-  SettingOutlined,
-  SwapOutlined
-} from '@ant-design/icons'
+import { DownOutlined, LineChartOutlined, LogoutOutlined } from '@ant-design/icons'
 import { Dropdown, Input, Layout as AntLayout, Modal, Tooltip } from 'antd'
 import type { MenuProps } from 'antd'
 import { api } from '../api/client'
 import { useAuth } from '../context/AuthContext'
 import { useCluster } from '../context/ClusterContext'
+import { useThemeMode } from '../context/ThemeContext'
 import type { ListenerRouteItem, UpstreamPoolItem } from '../types'
 import {
   ProtocolTag,
@@ -25,42 +14,52 @@ import {
   getPoolHealthStats,
   resolveDisplayEndpointHost
 } from './skyline/CloudBadges'
+import {
+  IconActivity,
+  IconAuditDoc,
+  IconKeyRound,
+  IconMoon,
+  IconPoolNodes,
+  IconRouteSwitch,
+  IconSearchLens,
+  IconServerStack,
+  IconShieldCheck,
+  IconSidebarToggle,
+  IconSun,
+  IconUsersCog
+} from './skyline/NavIcons'
 
 const { Header, Sider, Content } = AntLayout
 
-export const OpenLBMark: React.FC<{ size?: number }> = ({ size = 22 }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-    aria-hidden="true"
-  >
-    <rect x="2" y="2" width="20" height="20" rx="5" fill="#0064C8" />
-    <path
-      d="M7 12H11.5M11.5 12L16 7.5M11.5 12L16 16.5"
-      stroke="#FFFFFF"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-)
+export const BrandMark: React.FC<{ size?: number; inverted?: boolean }> = ({
+  size = 24,
+  inverted = false
+}) => {
+  const outerStroke = inverted ? '#f8fafc' : 'var(--pc-text)'
+  const innerStroke = inverted ? '#3b82f6' : 'var(--pc-brand)'
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 28 28"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <path
+        d="M14 2.5L24 8.25V19.75L14 25.5L4 19.75V8.25L14 2.5Z"
+        stroke={outerStroke}
+        strokeWidth="2.1"
+        strokeLinejoin="miter"
+      />
+      <path d="M9.5 11.2H18.5" stroke={innerStroke} strokeWidth="2.3" strokeLinecap="square" />
+      <path d="M9.5 16.8H18.5" stroke={innerStroke} strokeWidth="2.3" strokeLinecap="square" />
+      <path d="M14 11.2V16.8" stroke={outerStroke} strokeWidth="2.1" />
+    </svg>
+  )
+}
 
-const AppGridIcon: React.FC = () => (
-  <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-    <rect x="1.5" y="1.5" width="3.5" height="3.5" rx="0.7" />
-    <rect x="6.25" y="1.5" width="3.5" height="3.5" rx="0.7" />
-    <rect x="11" y="1.5" width="3.5" height="3.5" rx="0.7" />
-    <rect x="1.5" y="6.25" width="3.5" height="3.5" rx="0.7" />
-    <rect x="6.25" y="6.25" width="3.5" height="3.5" rx="0.7" />
-    <rect x="11" y="6.25" width="3.5" height="3.5" rx="0.7" />
-    <rect x="1.5" y="11" width="3.5" height="3.5" rx="0.7" />
-    <rect x="6.25" y="11" width="3.5" height="3.5" rx="0.7" />
-    <rect x="11" y="11" width="3.5" height="3.5" rx="0.7" />
-  </svg>
-)
+export const OpenLBMark = BrandMark
 
 interface NavItemDef {
   key: string
@@ -75,9 +74,21 @@ interface NavGroupDef {
   items: NavItemDef[]
 }
 
+const ROUTE_TITLES: Record<string, string> = {
+  '/monitor': '流量与端口监控',
+  '/load-balancers': '负载均衡实例',
+  '/listeners': '监听管理',
+  '/pools': '后端服务器组',
+  '/certificates': 'SSL 证书管理',
+  '/credentials': 'SSH 凭据库',
+  '/audits': '操作审计日志',
+  '/system': '账号与权限'
+}
+
 export const Layout: React.FC = () => {
   const { user, logout, hasAnyPerm } = useAuth()
   const { allClusters } = useCluster()
+  const { isDark, toggleTheme } = useThemeMode()
   const [collapsed, setCollapsed] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
@@ -142,7 +153,7 @@ export const Layout: React.FC = () => {
             {
               key: '/monitor',
               label: '流量与端口监控',
-              icon: <LineChartOutlined />,
+              icon: <IconActivity size={16} />,
               visible: hasAnyPerm('monitor:view', 'lb:view')
             }
           ]
@@ -153,51 +164,51 @@ export const Layout: React.FC = () => {
             {
               key: '/load-balancers',
               label: '负载均衡实例',
-              icon: <ClusterOutlined />,
+              icon: <IconServerStack size={16} />,
               count: allClusters.length,
               visible: hasAnyPerm('lb:view')
             },
             {
               key: '/listeners',
               label: '监听管理',
-              icon: <SwapOutlined />,
+              icon: <IconRouteSwitch size={16} />,
               count: totalListeners,
               visible: hasAnyPerm('listener:view', 'lb:view')
             },
             {
               key: '/pools',
               label: '后端服务器组',
-              icon: <NodeIndexOutlined />,
+              icon: <IconPoolNodes size={16} />,
               count: totalPools,
               visible: hasAnyPerm('pool:view', 'lb:view')
             }
           ]
         },
         {
-          title: '安全与访问控制',
+          title: '安全与治理',
           items: [
             {
               key: '/certificates',
               label: 'SSL 证书管理',
-              icon: <SafetyCertificateOutlined />,
+              icon: <IconShieldCheck size={16} />,
               visible: hasAnyPerm('cert:view', 'cert:manage')
             },
             {
               key: '/credentials',
               label: 'SSH 凭据库',
-              icon: <KeyOutlined />,
+              icon: <IconKeyRound size={16} />,
               visible: hasAnyPerm('cred:manage')
             },
             {
               key: '/audits',
               label: '操作审计日志',
-              icon: <AuditOutlined />,
+              icon: <IconAuditDoc size={16} />,
               visible: hasAnyPerm('audit:view')
             },
             {
               key: '/system',
               label: '账号与权限',
-              icon: <SettingOutlined />,
+              icon: <IconUsersCog size={16} />,
               visible: hasAnyPerm('iam:manage', 'notify:manage')
             }
           ]
@@ -212,7 +223,7 @@ export const Layout: React.FC = () => {
     {
       key: 'role_info',
       disabled: true,
-      label: <div className="text-[12px] text-[#5f6b7d]">当前角色：{user?.role_name || '未分配'}</div>
+      label: <div className="text-[12px] pc-text-muted">{user?.role_name || '未分配角色'}</div>
     },
     { type: 'divider' },
     {
@@ -220,7 +231,7 @@ export const Layout: React.FC = () => {
       icon: <LineChartOutlined />,
       label: (
         <a href="/api/metrics/prometheus" target="_blank" rel="noreferrer">
-          Prometheus 指标端点
+          Prometheus 指标
         </a>
       )
     },
@@ -292,185 +303,228 @@ export const Layout: React.FC = () => {
     return { matchedClusters, matchedListeners, matchedPools }
   }, [allClusters, searchListeners, searchPools, searchTerm, clusterMap])
 
+  const currentSectionTitle = ROUTE_TITLES[selectedKey] || 'LB WEB'
+  const detailCluster = useMemo(() => {
+    const m = location.pathname.match(/^\/load-balancers\/(\d+)/)
+    if (!m) return null
+    const cid = Number(m[1])
+    return allClusters.find((c) => c.id === cid) || null
+  }, [location.pathname, allClusters])
+
   return (
-    <AntLayout className="min-h-screen bg-[#f2f3f5]">
-      {/* Scheme A: Aliyun SLB 48px Pure-White Global Console Topbar */}
-      <Header className="cloud-topbar">
-        <div className="flex h-full items-center gap-3">
-          <button
-            type="button"
-            className="cloud-app-grid"
-            onClick={() => setCollapsed(!collapsed)}
-            title={collapsed ? '展开左侧菜单' : '收起左侧菜单'}
+    <AntLayout className="pc-shell">
+      <Sider
+        width={208}
+        collapsedWidth={60}
+        collapsed={collapsed}
+        theme="dark"
+        className="cloud-sider"
+        style={{ position: 'sticky', top: 0, height: '100vh', overflow: 'hidden' }}
+      >
+        <div className="flex h-full flex-col">
+          {/* Brand Header */}
+          <div
+            className={`flex h-[48px] shrink-0 items-center ${
+              collapsed ? 'justify-center px-0' : 'gap-2.5 px-4'
+            }`}
+            style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}
           >
-            <AppGridIcon />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('/monitor')}
-            className="flex cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left outline-none"
-          >
-            <OpenLBMark size={22} />
-            <span className="text-[15px] font-bold tracking-tight text-[#1d2129]">OpenLB</span>
-          </button>
-        </div>
-
-        <div className="flex h-full items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              setSearchTerm('')
-              setSearchOpen(true)
-            }}
-            className="hidden h-[30px] w-[240px] cursor-pointer items-center justify-between gap-2 rounded-[4px] border border-[#e5e6eb] bg-[#f2f3f5] px-2.5 text-[12px] text-[#646a73] transition-colors hover:border-[#b3d4ff] hover:bg-white md:inline-flex"
-          >
-            <span className="inline-flex items-center gap-2 truncate">
-              <SearchOutlined style={{ fontSize: 12 }} />
-              <span>检索实例 / 端口 / 后端 IP</span>
-            </span>
-            <kbd className="mono-num rounded-[3px] border border-[#dce1e9] bg-white px-1.5 py-0.5 text-[10px] leading-none text-[#86909c]">
-              Ctrl K
-            </kbd>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('/load-balancers')}
-            className="hidden h-[28px] cursor-pointer items-center gap-1.5 rounded-[4px] border border-[#e5e6eb] bg-[#f2f3f5] px-2.5 text-[12px] text-[#1d2129] transition-colors hover:border-[#b3d4ff] sm:inline-flex"
-          >
-            <span
-              className="inline-block h-[7px] w-[7px] rounded-full"
-              style={{
-                backgroundColor: offlineNodes > 0 ? '#f53f3f' : totalNodes > 0 ? '#00b42a' : '#86909c'
-              }}
-            />
-            <span className="mono-num">
-              {totalNodes > 0 ? `${onlineNodes}/${totalNodes} 节点在线` : '暂无计算节点'}
-            </span>
-          </button>
-
-          <Dropdown menu={{ items: userMenu }} placement="bottomRight" trigger={['click']}>
-            <div className="flex h-[30px] cursor-pointer items-center gap-2 rounded-[4px] border border-[#e5e6eb] bg-[#f2f3f5] px-2.5 transition-colors hover:border-[#b3d4ff] hover:bg-white">
-              {user?.role_name && (
-                <span className="hidden rounded-[3px] bg-[#e8f3ff] px-1.5 py-0.5 text-[11px] font-medium leading-none text-[#0064c8] sm:inline-block">
-                  {user.role_name}
-                </span>
+            <button
+              type="button"
+              onClick={() => navigate('/monitor')}
+              className="flex cursor-pointer items-center gap-2.5 border-0 bg-transparent p-0 text-left outline-none"
+            >
+              <BrandMark size={22} inverted />
+              {!collapsed && (
+                <span className="text-[15px] font-bold tracking-[0.03em] text-white">LB WEB</span>
               )}
-              <span className="text-[12px] font-medium leading-none text-[#1d2129]">
-                {user?.display_name || user?.username || 'admin'}
-              </span>
-              <DownOutlined style={{ fontSize: 10, color: '#646a73' }} />
-            </div>
-          </Dropdown>
-        </div>
-      </Header>
+            </button>
+          </div>
 
-      <AntLayout className="bg-[#f2f3f5]">
-        {/* Scheme A: Aliyun SLB Pure-White Grouped Product Sidebar */}
-        <Sider
-          width={210}
-          collapsedWidth={56}
-          collapsed={collapsed}
-          theme="light"
-          className="cloud-sider"
-        >
-          <div className="flex h-full flex-col py-2.5">
-            <div className="flex-1 overflow-y-auto">
-              {navGroups.map((group) => (
-                <div key={group.title} className="mb-1.5">
-                  {!collapsed && <div className="cloud-nav-group-title">{group.title}</div>}
-                  {group.items.map((item) => {
-                    const isActive = selectedKey === item.key
-                    const btn = (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => navigate(item.key)}
-                        className={`cloud-nav-item ${isActive ? 'active' : ''} ${
-                          collapsed ? 'collapsed' : ''
-                        }`}
-                      >
-                        <span className="inline-flex text-[14px]">{item.icon}</span>
-                        {!collapsed && (
-                          <>
-                            <span className="truncate">{item.label}</span>
-                            {item.count !== undefined && (
-                              <span
-                                className={`mono-num ml-auto text-[11px] ${
-                                  isActive ? 'text-[#0064c8]' : 'text-[#86909c]'
-                                }`}
-                              >
-                                {item.count}
-                              </span>
-                            )}
-                          </>
-                        )}
-                      </button>
-                    )
-                    return collapsed ? (
-                      <Tooltip key={item.key} title={item.label} placement="right">
-                        {btn}
-                      </Tooltip>
-                    ) : (
-                      btn
-                    )
-                  })}
-                </div>
-              ))}
+          {/* Grouped Nav */}
+          <div className="flex-1 overflow-y-auto py-2">
+            {navGroups.map((group) => (
+              <div key={group.title} className="mb-1">
+                {!collapsed && <div className="cloud-nav-group-title">{group.title}</div>}
+                {group.items.map((item) => {
+                  const isActive = selectedKey === item.key
+                  const btn = (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => navigate(item.key)}
+                      className={`cloud-nav-item ${isActive ? 'active' : ''} ${
+                        collapsed ? 'collapsed' : ''
+                      }`}
+                    >
+                      <span className="inline-flex shrink-0">{item.icon}</span>
+                      {!collapsed && (
+                        <>
+                          <span className="truncate">{item.label}</span>
+                          {item.count !== undefined && (
+                            <span className="pc-nav-count mono-num">{item.count}</span>
+                          )}
+                        </>
+                      )}
+                    </button>
+                  )
+                  return collapsed ? (
+                    <Tooltip key={item.key} title={item.label} placement="right">
+                      {btn}
+                    </Tooltip>
+                  ) : (
+                    btn
+                  )
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </Sider>
+
+      <AntLayout style={{ background: 'transparent', minWidth: 0 }}>
+        {/* Clean 54px Precision Topbar */}
+        <Header className="cloud-topbar">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              type="button"
+              className="pc-icon-btn shrink-0"
+              onClick={() => setCollapsed(!collapsed)}
+              title={collapsed ? '展开菜单' : '收起菜单'}
+            >
+              <IconSidebarToggle size={16} />
+            </button>
+
+            <div className="flex min-w-0 items-center gap-2 whitespace-nowrap text-[13px]">
+              <span className="pc-text-faint">LB WEB</span>
+              <span className="pc-text-faint">/</span>
+              {detailCluster ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/load-balancers')}
+                    className="cursor-pointer border-0 bg-transparent p-0 pc-text-muted hover:underline"
+                  >
+                    负载均衡实例
+                  </button>
+                  <span className="pc-text-faint">/</span>
+                  <span className="truncate font-semibold pc-text">{detailCluster.name}</span>
+                </>
+              ) : (
+                <span className="truncate font-semibold pc-text">{currentSectionTitle}</span>
+              )}
             </div>
           </div>
-        </Sider>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSearchTerm('')
+                setSearchOpen(true)
+              }}
+              className="pc-search-trigger hidden md:inline-flex"
+            >
+              <span className="inline-flex items-center gap-2">
+                <IconSearchLens size={13} />
+                <span>快速检索</span>
+              </span>
+              <kbd className="pc-kbd mono-num">Ctrl K</kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('/load-balancers')}
+              className="pc-topbar-pill hidden sm:inline-flex"
+            >
+              <span
+                className={`alb-dot ${
+                  offlineNodes > 0
+                    ? 'alb-dot-red'
+                    : totalNodes > 0
+                    ? 'alb-dot-green'
+                    : 'alb-dot-gray'
+                }`}
+              />
+              <span className="mono-num font-medium">
+                {totalNodes > 0 ? `${onlineNodes}/${totalNodes} 在线` : '无节点'}
+              </span>
+            </button>
+
+            <Tooltip title={isDark ? '切换浅色模式' : '切换暗黑模式'}>
+              <button type="button" className="pc-icon-btn" onClick={toggleTheme}>
+                {isDark ? <IconSun size={16} /> : <IconMoon size={15} />}
+              </button>
+            </Tooltip>
+
+            <Dropdown menu={{ items: userMenu }} placement="bottomRight" trigger={['click']}>
+              <button type="button" className="pc-topbar-pill">
+                <span className="font-medium pc-text">
+                  {user?.display_name || user?.username || 'admin'}
+                </span>
+                <DownOutlined style={{ fontSize: 10 }} className="pc-text-faint" />
+              </button>
+            </Dropdown>
+          </div>
+        </Header>
 
         <Content
           style={{
             padding: '18px 22px 28px',
             minHeight: 'calc(100vh - 48px)',
             overflowX: 'hidden',
-            backgroundColor: '#f2f3f5'
+            background: 'transparent'
           }}
         >
           <Outlet />
         </Content>
       </AntLayout>
 
-      {/* Global All-Resource Quick Jump Search Modal (Zero Placeholder Policy Compliant) */}
+      {/* Global Search Modal */}
       <Modal
-        title="全站快捷检索"
-        width={580}
+        title="全站检索"
+        width={560}
         open={searchOpen}
         onCancel={() => setSearchOpen(false)}
         footer={null}
       >
         <div className="space-y-3 pt-1">
-          <div>
-            <div className="mb-1.5 text-[12px] text-[#4e5969]">
-              输入实例名、VIP、监听端口号、域名、服务器组或后端 IP
-            </div>
-            <Input
-              autoFocus
-              prefix={<SearchOutlined style={{ color: '#86909c' }} />}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              allowClear
-            />
-          </div>
+          <Input
+            autoFocus
+            size="large"
+            prefix={<IconSearchLens size={14} className="pc-text-muted" />}
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            allowClear
+          />
 
           <div className="max-h-[380px] space-y-2.5 overflow-y-auto">
             {searchResults.matchedClusters.length === 0 &&
             searchResults.matchedListeners.length === 0 &&
             searchResults.matchedPools.length === 0 ? (
-              <div className="rounded-[4px] border border-[#e5e6eb] py-10 text-center text-[12px] text-[#86909c]">
-                未匹配到实例、监听器或后端服务器组
+              <div
+                className="rounded-[10px] border py-10 text-center text-[12.5px] pc-text-muted"
+                style={{ borderColor: 'var(--pc-border)' }}
+              >
+                无匹配结果
               </div>
             ) : (
               <>
                 {searchResults.matchedClusters.length > 0 && (
-                  <div className="overflow-hidden rounded-[4px] border border-[#e5e6eb]">
-                    <div className="border-b border-[#eff1f5] bg-[#fafbfd] px-3 py-1.5 text-[11px] font-semibold text-[#647084]">
+                  <div
+                    className="overflow-hidden rounded-[10px] border"
+                    style={{ borderColor: 'var(--pc-border)' }}
+                  >
+                    <div
+                      className="px-3.5 py-2 text-[11.5px] font-semibold pc-text-muted"
+                      style={{
+                        background: 'var(--pc-surface-subtle)',
+                        borderBottom: '1px solid var(--pc-border-subtle)'
+                      }}
+                    >
                       负载均衡实例 ({searchResults.matchedClusters.length})
                     </div>
-                    <div className="divide-y divide-[#eff1f5]">
+                    <div>
                       {searchResults.matchedClusters.map((cl) => (
                         <button
                           key={cl.id}
@@ -479,11 +533,11 @@ export const Layout: React.FC = () => {
                             setSearchOpen(false)
                             navigate(`/load-balancers/${cl.id}?tab=listeners`)
                           }}
-                          className="flex w-full cursor-pointer items-center justify-between border-0 bg-white px-3.5 py-2.5 text-left transition-colors hover:bg-[#f7faff]"
+                          className="pc-search-item flex w-full cursor-pointer items-center justify-between border-0 px-3.5 py-2.5 text-left"
                         >
                           <div>
                             <div className="flex items-center gap-2">
-                              <span className="font-semibold text-[#0064c8]">{cl.name}</span>
+                              <span className="font-semibold pc-text-brand">{cl.name}</span>
                               <SoftTag
                                 tone={cl.engine === 'nginx' ? 'green' : 'blue'}
                                 className="mono-num"
@@ -492,12 +546,12 @@ export const Layout: React.FC = () => {
                                   (cl.engine === 'haproxy' ? 'HAProxy' : 'Nginx')}
                               </SoftTag>
                             </div>
-                            <div className="mono-num mt-0.5 text-[11px] text-[#86909c]">
-                              VIP {cl.vip_address || '节点直连'} · {cl.listener_count} 监听 ·{' '}
-                              {cl.pool_count} 服务器组
+                            <div className="mono-num mt-0.5 text-[11.5px] pc-text-muted">
+                              {cl.vip_address || '节点直连'} · {cl.listener_count} 监听 ·{' '}
+                              {cl.pool_count} 后端组
                             </div>
                           </div>
-                          <span className="mono-num text-[11px] text-[#4e5969]">
+                          <span className="mono-num text-[12px] pc-text-sec">
                             {cl.online_node_count}/{cl.node_count} 在线
                           </span>
                         </button>
@@ -507,11 +561,20 @@ export const Layout: React.FC = () => {
                 )}
 
                 {searchResults.matchedListeners.length > 0 && (
-                  <div className="overflow-hidden rounded-[4px] border border-[#e5e6eb]">
-                    <div className="border-b border-[#eff1f5] bg-[#fafbfd] px-3 py-1.5 text-[11px] font-semibold text-[#647084]">
+                  <div
+                    className="overflow-hidden rounded-[10px] border"
+                    style={{ borderColor: 'var(--pc-border)' }}
+                  >
+                    <div
+                      className="px-3.5 py-2 text-[11.5px] font-semibold pc-text-muted"
+                      style={{
+                        background: 'var(--pc-surface-subtle)',
+                        borderBottom: '1px solid var(--pc-border-subtle)'
+                      }}
+                    >
                       监听端口 ({searchResults.matchedListeners.length})
                     </div>
-                    <div className="divide-y divide-[#eff1f5]">
+                    <div>
                       {searchResults.matchedListeners.map((lr) => {
                         const cl = clusterMap[lr.cluster_id]
                         const host = resolveDisplayEndpointHost(
@@ -527,17 +590,15 @@ export const Layout: React.FC = () => {
                               setSearchOpen(false)
                               navigate(`/load-balancers/${lr.cluster_id}?tab=listeners`)
                             }}
-                            className="flex w-full cursor-pointer items-center justify-between border-0 bg-white px-3.5 py-2 text-left transition-colors hover:bg-[#f7faff]"
+                            className="pc-search-item flex w-full cursor-pointer items-center justify-between border-0 px-3.5 py-2.5 text-left"
                           >
                             <div className="flex items-center gap-2">
                               <ProtocolTag protocol={lr.protocol} />
-                              <span className="mono-num font-bold text-[#1d2129]">
-                                :{lr.bind_port}
-                              </span>
-                              <span className="font-medium text-[#1d2129]">{lr.name}</span>
-                              <span className="mono-num text-[11px] text-[#86909c]">{host}</span>
+                              <span className="mono-num font-bold pc-text">:{lr.bind_port}</span>
+                              <span className="font-medium pc-text">{lr.name}</span>
+                              <span className="mono-num text-[11.5px] pc-text-muted">{host}</span>
                             </div>
-                            <span className="text-[11px] text-[#0064c8]">{cl?.name || '-'}</span>
+                            <span className="text-[12px] pc-text-brand">{cl?.name || '-'}</span>
                           </button>
                         )
                       })}
@@ -546,11 +607,20 @@ export const Layout: React.FC = () => {
                 )}
 
                 {searchResults.matchedPools.length > 0 && (
-                  <div className="overflow-hidden rounded-[4px] border border-[#e5e6eb]">
-                    <div className="border-b border-[#eff1f5] bg-[#fafbfd] px-3 py-1.5 text-[11px] font-semibold text-[#647084]">
+                  <div
+                    className="overflow-hidden rounded-[10px] border"
+                    style={{ borderColor: 'var(--pc-border)' }}
+                  >
+                    <div
+                      className="px-3.5 py-2 text-[11.5px] font-semibold pc-text-muted"
+                      style={{
+                        background: 'var(--pc-surface-subtle)',
+                        borderBottom: '1px solid var(--pc-border-subtle)'
+                      }}
+                    >
                       后端服务器组 ({searchResults.matchedPools.length})
                     </div>
-                    <div className="divide-y divide-[#eff1f5]">
+                    <div>
                       {searchResults.matchedPools.map((p) => {
                         const cl = clusterMap[p.cluster_id]
                         const h = getPoolHealthStats(p)
@@ -562,16 +632,16 @@ export const Layout: React.FC = () => {
                               setSearchOpen(false)
                               navigate(`/load-balancers/${p.cluster_id}?tab=pools`)
                             }}
-                            className="flex w-full cursor-pointer items-center justify-between border-0 bg-white px-3.5 py-2 text-left transition-colors hover:bg-[#f7faff]"
+                            className="pc-search-item flex w-full cursor-pointer items-center justify-between border-0 px-3.5 py-2.5 text-left"
                           >
                             <div className="flex items-center gap-2">
                               <ProtocolTag protocol={p.protocol} />
-                              <span className="mono-num font-semibold text-[#1d2129]">{p.name}</span>
-                              <span className="mono-num text-[11px] text-[#86909c]">
-                                健康 {h.healthy}/{h.total}
+                              <span className="mono-num font-semibold pc-text">{p.name}</span>
+                              <span className="mono-num text-[11.5px] pc-text-muted">
+                                {h.healthy}/{h.total}
                               </span>
                             </div>
-                            <span className="text-[11px] text-[#0064c8]">{cl?.name || '-'}</span>
+                            <span className="text-[12px] pc-text-brand">{cl?.name || '-'}</span>
                           </button>
                         )
                       })}

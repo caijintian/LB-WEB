@@ -20,15 +20,21 @@ export const ClusterProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [allClusters, setAllClusters] = useState<LBClusterItem[]>([])
   const [groupFilter, setGroupFilter] = useState<string>('all')
   const [loading, setLoading] = useState(false)
+  const [initialized, setInitialized] = useState(false)
 
   const refreshClusters = useCallback(async () => {
-    if (!user) return
+    if (!user) {
+      setAllClusters([])
+      setInitialized(false)
+      return
+    }
     setLoading(true)
     try {
       const res = await api.get<LBClusterItem[]>('/clusters')
       setAllClusters(res.data)
     } finally {
       setLoading(false)
+      setInitialized(true)
     }
   }, [user])
 
@@ -58,7 +64,7 @@ export const ClusterProvider: React.FC<{ children: React.ReactNode }> = ({ child
         groups,
         groupFilter,
         setGroupFilter,
-        loading,
+        loading: loading || (Boolean(user) && !initialized),
         refreshClusters
       }}
     >

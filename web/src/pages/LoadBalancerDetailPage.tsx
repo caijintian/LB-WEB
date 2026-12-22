@@ -25,7 +25,7 @@ export const LoadBalancerDetailPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams()
   const { message } = AntdApp.useApp()
   const { hasPerm } = useAuth()
-  const { allClusters, refreshClusters } = useCluster()
+  const { allClusters, loading: clustersLoading, refreshClusters } = useCluster()
 
   const clusterId = Number(id)
   const cluster = allClusters.find((c) => c.id === clusterId) || null
@@ -68,7 +68,7 @@ export const LoadBalancerDetailPage: React.FC = () => {
     setProbing(true)
     try {
       await api.post(`/clusters/${clusterId}/probe`)
-      message.success('节点巡检与 VIP 自动检测完成')
+      message.success('节点巡检完成')
       await refreshClusters()
       setSyncTick((t) => t + 1)
       if (activeTab === 'topology') await loadTopology()
@@ -90,7 +90,7 @@ export const LoadBalancerDetailPage: React.FC = () => {
       }>(`/clusters/${clusterId}/sync-remote`)
       const d = res.data
       message.success(
-        `已从节点 ${d.synced_from} 同步：VIP ${d.vip_address || '未配置'}，新增监听 ${d.created_listeners} 个、服务器组 ${d.created_pools} 个`
+        `同步完成：VIP ${d.vip_address || '-'}，新增 ${d.created_listeners} 监听 / ${d.created_pools} 后端组`
       )
       await refreshClusters()
       setSyncTick((t) => t + 1)
@@ -105,27 +105,40 @@ export const LoadBalancerDetailPage: React.FC = () => {
     patch: { state?: 'ready' | 'drain' | 'maint'; weight?: number }
   ) => {
     await api.post(`/routing/servers/${serverId}/runtime`, { ...patch, apply_live: true })
-    message.success('后端成员实时流量指令已下发')
+    message.success('调度指令已下发')
     await loadTopology()
   }
 
   if (!cluster) {
+    if (clustersLoading) {
+      return (
+        <div className="sky-panel flex justify-center py-16">
+          <Spin />
+        </div>
+      )
+    }
     return (
       <div className="sky-panel py-16">
-        <Empty description="未找到指定的负载均衡实例或当前账号无权访问" />
+        <Empty description="未找到实例或无访问权限" />
       </div>
     )
   }
 
-  const totalConns = cluster.nodes.reduce((sum, n) => sum + (n.active_conns || 0), 0)
-  const totalMbps = cluster.nodes.reduce(
+  const activeClusterNodes = cluster.nodes.filter((n) => {
+    const hasOnlineVipHolder = cluster.nodes.some((x) => x.vip_holder && x.status === 'online')
+    if (hasOnlineVipHolder) return n.vip_holder
+    const hasOnlineMaster = cluster.nodes.some((x) => x.role === 'master' && x.status === 'online')
+    if (hasOnlineMaster) return n.role !== 'backup'
+    return true
+  })
+  const totalConns = activeClusterNodes.reduce((sum, n) => sum + (n.active_conns || 0), 0)
+  const totalMbps = activeClusterNodes.reduce(
     (sum, n) => sum + (n.in_mbps || 0) + (n.out_mbps || 0),
     0
   )
 
   return (
-    <div className="space-y-3.5">
-      {/* Aliyun SLB Clean Instance Header */}
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <Button
@@ -134,7 +147,7 @@ export const LoadBalancerDetailPage: React.FC = () => {
             icon={<ArrowLeftOutlined />}
             onClick={() => navigate('/load-balancers')}
           >
-            返回列表
+            返回
           </Button>
           {allClusters.length > 1 ? (
             <Dropdown
@@ -145,8 +158,8 @@ export const LoadBalancerDetailPage: React.FC = () => {
                   key: String(c.id),
                   label: (
                     <div className="flex items-center justify-between gap-4">
-                      <span className="font-medium text-[#1d2129]">{c.name}</span>
-                      <span className="mono-num text-[11px] text-[#86909c]">
+                      <span className="font-medium pc-text">{c.name}</span>
+                      <span className="mono-num text-[11.5px] pc-text-muted">
                         {c.vip_address || c.engine.toUpperCase()}
                       </span>
                     </div>
@@ -157,26 +170,23 @@ export const LoadBalancerDetailPage: React.FC = () => {
             >
               <button
                 type="button"
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-[4px] border border-transparent bg-transparent px-1.5 py-0.5 text-[17px] font-semibold text-[#1d2129] transition-colors hover:border-[#dce3ee] hover:bg-white"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] border border-transparent bg-transparent px-2 py-0.5 text-[18px] font-bold pc-text transition-colors"
               >
                 <span>{cluster.name}</span>
-                <DownOutlined style={{ fontSize: 11, color: '#86909c' }} />
+                <DownOutlined style={{ fontSize: 11 }} className="pc-text-muted" />
               </button>
             </Dropdown>
           ) : (
-            <h1 className="m-0 text-[17px] font-semibold text-[#1d2129]">{cluster.name}</h1>
+            <h1 className="pc-page-title">{cluster.name}</h1>
           )}
-          <SoftTag
-            tone={cluster.engine === 'nginx' ? 'green' : 'blue'}
-            className="mono-num"
-          >
+          <SoftTag tone={cluster.engine === 'nginx' ? 'green' : 'blue'} className="mono-num">
             {cluster.detected_engine_version || (cluster.engine === 'haproxy' ? 'HAProxy' : 'Nginx')}
           </SoftTag>
           {cluster.environment && <SoftTag tone="slate">{cluster.environment}</SoftTag>}
           <InlineDotStatus
             active={cluster.node_count > 0 && cluster.online_node_count === cluster.node_count}
             activeText="运行中"
-            inactiveText={cluster.node_count === 0 ? '待接入节点' : '部分节点离线'}
+            inactiveText={cluster.node_count === 0 ? '待接入' : '节点离线'}
           />
         </div>
 
@@ -189,7 +199,7 @@ export const LoadBalancerDetailPage: React.FC = () => {
                 loading={syncingRemote}
                 onClick={handleSyncRemote}
               >
-                同步节点存量配置
+                同步存量配置
               </Button>
             )}
             <Button
@@ -204,11 +214,11 @@ export const LoadBalancerDetailPage: React.FC = () => {
         )}
       </div>
 
-      {/* Structured 4-Column Key-Value Summary Card */}
-      <div className="sky-panel grid grid-cols-2 gap-x-6 gap-y-3 px-5 py-3.5 md:grid-cols-4">
+      {/* 4-Column Summary Card */}
+      <div className="sky-panel grid grid-cols-2 gap-x-6 gap-y-3 px-5 py-4 md:grid-cols-4">
         <div className="flex flex-col gap-1">
-          <span className="text-[11px] text-[#86909c]">服务地址 (VIP)</span>
-          <span className="flex flex-wrap items-center gap-1.5 mono-num text-[13px] font-semibold text-[#1d2129]">
+          <span className="text-[12px] pc-text-muted">服务地址 (VIP)</span>
+          <span className="mono-num flex flex-wrap items-center gap-1.5 text-[14px] font-semibold pc-text">
             {cluster.keepalived_enabled && cluster.vip_address ? (
               <>
                 <span>
@@ -221,59 +231,55 @@ export const LoadBalancerDetailPage: React.FC = () => {
                 )}
               </>
             ) : cluster.nodes.length > 0 ? (
-              <>
-                <span>{cluster.nodes[0].address}</span>
-                <SoftTag tone="slate">直连模式</SoftTag>
-              </>
+              <span>{cluster.nodes[0].address}</span>
             ) : (
-              <span className="font-normal text-[#86909c]">接入节点后自动识别</span>
+              <span className="font-normal pc-text-muted">-</span>
             )}
           </span>
         </div>
+
         <div className="flex flex-col gap-1">
-          <span className="text-[11px] text-[#86909c]">当前 VIP 承载节点</span>
-          <span className="flex flex-wrap items-center gap-1.5 text-[13px] font-medium text-[#1d2129]">
+          <span className="text-[12px] pc-text-muted">当前主节点</span>
+          <span className="flex flex-wrap items-center gap-1.5 text-[14px] font-medium pc-text">
             {cluster.keepalived_enabled && cluster.vip_address ? (
               cluster.vip_holder_node ? (
                 <>
-                  <span className="inline-block h-[7px] w-[7px] rounded-full bg-[#00b42a]" />
+                  <span className="alb-dot alb-dot-green" />
                   <span className="mono-num">
                     {cluster.vip_holder_node} (VRID {cluster.vrrp_router_id})
                   </span>
-                  {cluster.vip_failover_active && (
-                    <span className="inline-flex h-[18px] items-center rounded-[2px] border border-[#ffcf8b] bg-[#fff7e8] px-1.5 text-[11px] font-medium text-[#d46b08]">
-                      备机接管中
-                    </span>
-                  )}
+                  {cluster.vip_failover_active && <SoftTag tone="amber">备机接管</SoftTag>}
                 </>
               ) : (
                 <>
-                  <span className="inline-block h-[7px] w-[7px] rounded-full bg-[#ff7d00]" />
-                  <span className="text-[#d46b08]">VIP 未挂载</span>
+                  <span className="alb-dot alb-dot-amber" />
+                  <span className="pc-text-warn">未挂载</span>
                 </>
               )
             ) : (
-              <span className="text-[#86909c]">独立节点（无 VIP）</span>
+              <span className="pc-text-muted">-</span>
             )}
           </span>
         </div>
+
         <div className="flex flex-col gap-1">
-          <span className="text-[11px] text-[#86909c]">计算节点在线</span>
-          <span className="mono-num text-[13px] font-medium text-[#1d2129]">
-            {cluster.online_node_count} / {cluster.node_count} 节点在线
+          <span className="text-[12px] pc-text-muted">在线节点</span>
+          <span className="mono-num text-[14px] font-semibold pc-text">
+            {cluster.online_node_count} / {cluster.node_count}
           </span>
         </div>
+
         <div className="flex flex-col gap-1">
-          <span className="text-[11px] text-[#86909c]">实时吞吐 / 活跃连接</span>
-          <span className="mono-num text-[13px] text-[#1d2129]">
-            <strong className="text-[#0064c8]">{totalMbps.toFixed(1)} Mbps</strong>
-            <span className="text-[#86909c]"> · </span>
-            <strong>{totalConns}</strong> 连接
+          <span className="text-[12px] pc-text-muted">吞吐 / 连接</span>
+          <span className="mono-num text-[14px] pc-text">
+            <strong className="pc-text-brand">{totalMbps.toFixed(1)} Mbps</strong>
+            <span className="pc-text-faint"> · </span>
+            <strong>{totalConns}</strong>
           </span>
         </div>
       </div>
 
-      {/* Four Clean Cloud-Style Tabs (Zero Raw Config / Snapshot Rollback) */}
+      {/* Tabs Panel */}
       <div className="sky-panel">
         <Tabs
           className="skyline-detail-tabs"
@@ -288,6 +294,7 @@ export const LoadBalancerDetailPage: React.FC = () => {
                   clusterId={cluster.id}
                   canWrite={canWriteListener}
                   canDelete={canDeleteListener}
+                  canControlTraffic={canControlTraffic}
                   canManageCert={canManageCert}
                   canManageNode={canManageNode}
                   hasNodes={cluster.node_count > 0}
@@ -300,6 +307,7 @@ export const LoadBalancerDetailPage: React.FC = () => {
                   onSyncRemote={handleSyncRemote}
                   syncingRemote={syncingRemote}
                   onChanged={refreshClusters}
+                  onSwitchToPools={() => setSearchParams({ tab: 'pools' })}
                 />
               )
             },
@@ -336,20 +344,17 @@ export const LoadBalancerDetailPage: React.FC = () => {
             },
             {
               key: 'topology',
-              label: '流量链路拓扑',
+              label: '流量拓扑',
               children: (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="text-[12px] text-[#5f708a]">
-                      悬停监听器或服务器组可高亮完整转发路径；点击后端成员可实时排空或调整权重
-                    </div>
+                  <div className="flex justify-end">
                     <Button
                       size="small"
                       className="sky-btn-outline"
                       icon={<ReloadOutlined spin={topoLoading} />}
                       onClick={loadTopology}
                     >
-                      刷新拓扑
+                      刷新
                     </Button>
                   </div>
                   {topoLoading && !topo ? (

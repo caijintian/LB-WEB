@@ -29,14 +29,13 @@ import {
 import { api } from '../api/client'
 import { SoftTag, type SoftTone } from '../components/skyline/CloudBadges'
 import { SkylineCodeDiff } from '../components/skyline/SkylineCodeDiff'
-import { SkylineStatus } from '../components/skyline/SkylineStatus'
 import { useAuth } from '../context/AuthContext'
 import { useCluster } from '../context/ClusterContext'
 import type { SSLCertificateItem } from '../types'
 
 const SOURCE_META: Record<string, { label: string; tone: SoftTone }> = {
   quick_issued: { label: '一键签发', tone: 'blue' },
-  self_signed: { label: '自定义签发', tone: 'purple' },
+  self_signed: { label: '自定义', tone: 'purple' },
   upload: { label: '文件上传', tone: 'green' },
   manual: { label: '文本导入', tone: 'slate' }
 }
@@ -51,13 +50,11 @@ export const CertificatesPage: React.FC = () => {
   const [sourceTab, setSourceTab] = useState<'all' | 'quick_issued' | 'upload' | 'self_signed'>('all')
   const [keyword, setKeyword] = useState('')
 
-  // Quick One-Click Issue Modal
   const [quickOpen, setQuickOpen] = useState(false)
   const [quickMode, setQuickMode] = useState<'cluster' | 'domain'>('cluster')
   const [quickIssuing, setQuickIssuing] = useState(false)
   const [quickForm] = Form.useForm()
 
-  // Upload Drawer (Tab 1: File attachment upload, Tab 2: PEM paste)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [uploadTab, setUploadTab] = useState<'file' | 'paste'>('file')
   const [uploading, setUploading] = useState(false)
@@ -70,11 +67,9 @@ export const CertificatesPage: React.FC = () => {
   const chainInputRef = useRef<HTMLInputElement | null>(null)
   const [pasteForm] = Form.useForm()
 
-  // Custom Advanced Self-Signed Drawer
   const [selfOpen, setSelfOpen] = useState(false)
   const [selfForm] = Form.useForm()
 
-  // Sync to Cluster Modal
   const [syncCert, setSyncCert] = useState<SSLCertificateItem | null>(null)
   const [syncClusterId, setSyncClusterId] = useState<number | undefined>(undefined)
   const [syncOutput, setSyncOutput] = useState('')
@@ -138,9 +133,7 @@ export const CertificatesPage: React.FC = () => {
     const values = await quickForm.validateFields()
     setQuickIssuing(true)
     try {
-      const payload: Record<string, any> = {
-        valid_days: 3650
-      }
+      const payload: Record<string, any> = { valid_days: 3650 }
       if (quickMode === 'cluster') {
         payload.cluster_id = values.cluster_id || null
         payload.auto_sync = Boolean(values.auto_sync && values.cluster_id)
@@ -153,9 +146,9 @@ export const CertificatesPage: React.FC = () => {
       const res = await api.post<any>('/certificates/quick-issue', payload)
       if (res.data.sync_result) {
         setSyncOutput(JSON.stringify(res.data.sync_result, null, 2))
-        message.success(`已一键签发证书 ${res.data.name} 并同步至实例节点`)
+        message.success(`已签发并同步：${res.data.name}`)
       } else {
-        message.success(`已一键签发 10 年期证书：${res.data.name}`)
+        message.success(`已签发：${res.data.name}`)
       }
       setQuickOpen(false)
       await loadCerts()
@@ -177,7 +170,7 @@ export const CertificatesPage: React.FC = () => {
   const handleUploadSubmit = async () => {
     if (uploadTab === 'file') {
       if (!certFile) {
-        message.warning('请选择证书文件 (.crt / .pem / .cer)')
+        message.warning('请选择证书文件')
         return
       }
       setUploading(true)
@@ -190,7 +183,7 @@ export const CertificatesPage: React.FC = () => {
         await api.post('/certificates/upload-file', fd, {
           headers: { 'Content-Type': 'multipart/form-data' }
         })
-        message.success('SSL 证书文件已上传并加密入库')
+        message.success('证书已上传')
         setUploadOpen(false)
         await loadCerts()
       } finally {
@@ -201,7 +194,7 @@ export const CertificatesPage: React.FC = () => {
       setUploading(true)
       try {
         await api.post('/certificates/upload', values)
-        message.success('SSL 证书文本已加密入库')
+        message.success('证书已入库')
         setUploadOpen(false)
         pasteForm.resetFields()
         await loadCerts()
@@ -213,7 +206,7 @@ export const CertificatesPage: React.FC = () => {
 
   const onSelfSigned = async (values: any) => {
     await api.post('/certificates/self-signed', values)
-    message.success('自定义证书已签发')
+    message.success('证书已签发')
     setSelfOpen(false)
     selfForm.resetFields()
     await loadCerts()
@@ -224,7 +217,7 @@ export const CertificatesPage: React.FC = () => {
     const res = await api.post(`/certificates/${syncCert.id}/sync/${syncClusterId}`)
     setSyncOutput(JSON.stringify(res.data, null, 2))
     setSyncCert(null)
-    message.success('证书已转换格式并分发至实例节点')
+    message.success('分发完成')
   }
 
   const handleDownload = async (cert: SSLCertificateItem, kind: 'combined' | 'crt' | 'key') => {
@@ -245,16 +238,24 @@ export const CertificatesPage: React.FC = () => {
 
   const onDelete = async (id: number) => {
     await api.delete(`/certificates/${id}`)
-    message.success('证书已删除')
+    message.success('已删除')
     await loadCerts()
   }
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5">
-          <h1 className="m-0 text-[17px] font-semibold text-[#1d2129]">SSL 证书管理</h1>
-          <SoftTag tone="blue">共 {certStats.total} 张证书</SoftTag>
+        <div className="flex flex-wrap items-baseline gap-3">
+          <h1 className="pc-page-title">SSL 证书管理</h1>
+          <span className="text-[12.5px] pc-text-muted">
+            共 <strong className="mono-num pc-text">{certStats.total}</strong> 张 · 有效{' '}
+            <strong className="mono-num pc-text-success">{certStats.valid}</strong> · 临期{' '}
+            <strong
+              className={`mono-num ${certStats.expiring > 0 ? 'pc-text-warn' : 'pc-text'}`}
+            >
+              {certStats.expiring}
+            </strong>
+          </span>
         </div>
         {canWrite && (
           <Space size={8} wrap>
@@ -267,99 +268,31 @@ export const CertificatesPage: React.FC = () => {
                 setSelfOpen(true)
               }}
             >
-              高级自定义签发
+              自定义签发
             </Button>
             <Button
               className="sky-btn-outline"
               icon={<UploadOutlined />}
               onClick={openUploadDrawer}
             >
-              上传证书文件
+              上传证书
             </Button>
             <Button type="primary" icon={<ThunderboltOutlined />} onClick={openQuickModal}>
-              一键签发证书
+              一键签发
             </Button>
           </Space>
         )}
       </div>
 
-      {/* Scheme A: 4 Clean KPI Cards */}
-      <div className="alb-kpi-grid">
-        <div className="alb-kpi-card">
-          <div className="alb-kpi-top">
-            <span>托管证书总数</span>
-            <SoftTag tone="blue">统一托管</SoftTag>
-          </div>
-          <div className="alb-kpi-val mono-num">
-            {certStats.total}
-            <span className="text-[12px] font-normal text-[#86909c]">张 X.509 证书</span>
-          </div>
-          <div className="alb-kpi-sub">
-            <span>自动兼容 HAProxy 与 Nginx</span>
-          </div>
-        </div>
-
-        <div className="alb-kpi-card">
-          <div className="alb-kpi-top">
-            <span>证书有效状态</span>
-            <SoftTag tone={certStats.expiring > 0 ? 'amber' : 'green'}>
-              {certStats.expiring > 0 ? '存在临期' : '全部有效'}
-            </SoftTag>
-          </div>
-          <div className="alb-kpi-val mono-num text-[#009a29]">
-            {certStats.valid}
-            <span className="text-[12px] font-normal text-[#86909c]">/ {certStats.total} 健康有效</span>
-          </div>
-          <div className="alb-kpi-sub">
-            <span className={certStats.expiring > 0 ? 'text-[#cb2634]' : ''}>
-              30 天内临期 / 过期 <strong className="mono-num">{certStats.expiring}</strong>
-            </span>
-          </div>
-        </div>
-
-        <div className="alb-kpi-card">
-          <div className="alb-kpi-top">
-            <span>平台签发证书</span>
-            <SoftTag tone="purple">RSA-2048</SoftTag>
-          </div>
-          <div className="alb-kpi-val mono-num">
-            {certStats.quickCnt + certStats.customCnt}
-            <span className="text-[12px] font-normal text-[#86909c]">张内置签发</span>
-          </div>
-          <div className="alb-kpi-sub">
-            <span>
-              一键签发 <strong className="mono-num text-[#1d2129]">{certStats.quickCnt}</strong>
-            </span>
-            <span>
-              自定义 <strong className="mono-num text-[#1d2129]">{certStats.customCnt}</strong>
-            </span>
-          </div>
-        </div>
-
-        <div className="alb-kpi-card">
-          <div className="alb-kpi-top">
-            <span>外部上传证书</span>
-            <SoftTag tone="green">AES-256 加密</SoftTag>
-          </div>
-          <div className="alb-kpi-val mono-num">
-            {certStats.uploadCnt}
-            <span className="text-[12px] font-normal text-[#86909c]">张上传托管</span>
-          </div>
-          <div className="alb-kpi-sub">
-            <span>私钥落库加密存储，支持跨引擎分发</span>
-          </div>
-        </div>
-      </div>
-
       <div className="sky-panel overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#eef1f6] px-4 py-3">
+        <div className="pc-toolbar-bar">
           <div className="alb-seg-group">
             <button
               type="button"
               className={`alb-seg-btn ${sourceTab === 'all' ? 'active' : ''}`}
               onClick={() => setSourceTab('all')}
             >
-              全部证书 ({certStats.total})
+              全部 ({certStats.total})
             </button>
             <button
               type="button"
@@ -380,7 +313,7 @@ export const CertificatesPage: React.FC = () => {
               className={`alb-seg-btn ${sourceTab === 'self_signed' ? 'active' : ''}`}
               onClick={() => setSourceTab('self_signed')}
             >
-              自定义签发 ({certStats.customCnt})
+              自定义 ({certStats.customCnt})
             </button>
           </div>
 
@@ -388,7 +321,7 @@ export const CertificatesPage: React.FC = () => {
             <Input
               size="middle"
               style={{ width: 200 }}
-              prefix={<SearchOutlined style={{ color: '#86909c' }} />}
+              prefix={<SearchOutlined className="pc-text-muted" />}
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               allowClear
@@ -412,12 +345,12 @@ export const CertificatesPage: React.FC = () => {
             {
               title: '证书名称',
               dataIndex: 'name',
-              render: (v: string) => <span className="font-semibold text-[#1d2129]">{v}</span>
+              render: (v: string) => <span className="font-semibold pc-text">{v}</span>
             },
             {
-              title: '绑定域名 / IP (SAN)',
+              title: '域名 / IP (SAN)',
               dataIndex: 'domains',
-              render: (v: string) => <span className="mono-num text-[12px] text-[#0064c8]">{v}</span>
+              render: (v: string) => <span className="mono-num text-[12.5px] pc-text-brand">{v}</span>
             },
             { title: '颁发机构', dataIndex: 'issuer', ellipsis: true },
             {
@@ -425,28 +358,36 @@ export const CertificatesPage: React.FC = () => {
               dataIndex: 'not_after',
               width: 118,
               render: (v: string | null) => (
-                <span className="mono-num text-[12px]">{v ? v.slice(0, 10) : '-'}</span>
+                <span className="mono-num text-[12.5px] pc-text-sec">{v ? v.slice(0, 10) : '-'}</span>
               )
             },
             {
               title: '剩余有效期',
               dataIndex: 'days_remaining',
-              width: 116,
-              render: (d: number | null) =>
-                d !== null ? (
-                  <SkylineStatus
-                    status={d <= 30 ? 'offline' : 'online'}
-                    tone={d <= 30 ? 'error' : 'success'}
-                    text={<span className="mono-num">{d} 天</span>}
-                  />
-                ) : (
-                  '-'
+              width: 150,
+              render: (d: number | null) => {
+                if (d === null) return <span className="pc-text-faint">-</span>
+                const pct = Math.max(4, Math.min(100, Math.round((d / 365) * 100)))
+                const fillCls = d <= 15 ? 'err' : d <= 30 ? 'warn' : ''
+                const txtCls =
+                  d <= 15 ? 'pc-text-danger' : d <= 30 ? 'pc-text-warn' : 'pc-text-success'
+                return (
+                  <div className="flex items-center gap-2 whitespace-nowrap">
+                    <span className="cloud-health-track">
+                      <span
+                        className={`cloud-health-fill ${fillCls}`}
+                        style={{ display: 'block', width: `${pct}%` }}
+                      />
+                    </span>
+                    <span className={`mono-num text-[12.5px] font-semibold ${txtCls}`}>{d} 天</span>
+                  </div>
                 )
+              }
             },
             {
               title: '来源',
               dataIndex: 'source',
-              width: 108,
+              width: 100,
               render: (v: string) => {
                 const meta = SOURCE_META[v] || { label: v, tone: 'slate' as SoftTone }
                 return <SoftTag tone={meta.tone}>{meta.label}</SoftTag>
@@ -454,7 +395,7 @@ export const CertificatesPage: React.FC = () => {
             },
             {
               title: '操作',
-              width: 210,
+              width: 196,
               align: 'right',
               render: (_, r) =>
                 canWrite && (
@@ -478,17 +419,17 @@ export const CertificatesPage: React.FC = () => {
                         items: [
                           {
                             key: 'pem',
-                            label: '下载合并证书 (.pem / HAProxy)',
+                            label: '下载 .pem (HAProxy)',
                             onClick: () => handleDownload(r, 'combined')
                           },
                           {
                             key: 'crt',
-                            label: '下载公钥证书 (.crt / Nginx)',
+                            label: '下载 .crt (Nginx)',
                             onClick: () => handleDownload(r, 'crt')
                           },
                           {
                             key: 'key',
-                            label: '下载私钥文件 (.key)',
+                            label: '下载 .key',
                             onClick: () => handleDownload(r, 'key')
                           }
                         ]
@@ -499,7 +440,7 @@ export const CertificatesPage: React.FC = () => {
                       </Button>
                     </Dropdown>
                     <span className="ali-sep">|</span>
-                    <Popconfirm title="确认删除此 SSL 证书？" onConfirm={() => onDelete(r.id)}>
+                    <Popconfirm title="确认删除？" onConfirm={() => onDelete(r.id)}>
                       <Button type="link" size="small" danger style={{ padding: 0 }}>
                         删除
                       </Button>
@@ -512,18 +453,18 @@ export const CertificatesPage: React.FC = () => {
       </div>
 
       {syncOutput && (
-        <SkylineCodeDiff title="证书节点分发回显" content={syncOutput} maxHeight={240} />
+        <SkylineCodeDiff title="证书分发回显" content={syncOutput} maxHeight={240} />
       )}
 
-      {/* One-Click Fast Certificate Issuance Modal */}
+      {/* One-Click Fast Certificate Modal */}
       <Modal
-        title="一键签发 SSL 证书"
-        width={500}
+        title="一键签发证书"
+        width={460}
         open={quickOpen}
         onCancel={() => setQuickOpen(false)}
         onOk={handleQuickIssue}
         confirmLoading={quickIssuing}
-        okText="一键签发"
+        okText="签发"
         cancelText="取消"
       >
         <div className="space-y-4 pt-2">
@@ -533,31 +474,28 @@ export const CertificatesPage: React.FC = () => {
             optionType="button"
             buttonStyle="solid"
             options={[
-              { value: 'cluster', label: '按实例全自动签发' },
-              { value: 'domain', label: '按单个域名 / IP 一键签发' }
+              { value: 'cluster', label: '按实例' },
+              { value: 'domain', label: '按域名 / IP' }
             ]}
           />
 
           <Form form={quickForm} layout="vertical">
             {quickMode === 'cluster' ? (
               <>
-                <div className="mb-3 rounded-[3px] border border-[#e4e8f0] bg-[#f8fafc] px-3 py-2 text-[12px] text-[#525d6f]">
-                  自动读取所选实例的 VIP 地址、节点 IP 与已配置的监听域名写入 X.509 SAN 扩展，默认生成 10 年期（3650 天）RSA-2048 证书，无需填写任何底层参数。
-                </div>
-                <Form.Item label="选择关联负载均衡实例（留空则生成通用内网证书）" name="cluster_id">
+                <Form.Item label="关联实例" name="cluster_id">
                   <Select
                     allowClear
                     options={allClusters.map((c) => ({
                       value: c.id,
                       label: `${c.name} (${c.engine === 'haproxy' ? 'HAProxy' : 'Nginx'}${
-                        c.vip_address ? ` · VIP ${c.vip_address}` : ''
+                        c.vip_address ? ` · ${c.vip_address}` : ''
                       })`
                     }))}
                   />
                 </Form.Item>
                 {allClusters.length > 0 && (
                   <Form.Item
-                    label="签发后立即自动转换格式并下发至该实例所有节点"
+                    label="签发后同步至节点"
                     name="auto_sync"
                     valuePropName="checked"
                     style={{ marginBottom: 0 }}
@@ -568,22 +506,15 @@ export const CertificatesPage: React.FC = () => {
               </>
             ) : (
               <>
-                <div className="mb-3 rounded-[3px] border border-[#e4e8f0] bg-[#f8fafc] px-3 py-2 text-[12px] text-[#525d6f]">
-                  输入域名（自动同时签发根域名与 *.泛域名）或虚拟 IP 地址，自动生成 10 年期证书并自动命名。
-                </div>
                 <Form.Item
-                  label="域名或 IP 地址"
+                  label="域名或 IP"
                   name="domain_or_ip"
-                  rules={[{ required: true, message: '请输入域名或 IP 地址' }]}
+                  rules={[{ required: true, message: '请输入域名或 IP' }]}
                 >
                   <Input className="mono-num" />
                 </Form.Item>
                 {allClusters.length > 0 && (
-                  <Form.Item
-                    label="签发后自动分发至实例（选填）"
-                    name="sync_cluster_id"
-                    style={{ marginBottom: 0 }}
-                  >
+                  <Form.Item label="同步实例" name="sync_cluster_id" style={{ marginBottom: 0 }}>
                     <Select
                       allowClear
                       options={allClusters.map((c) => ({
@@ -599,17 +530,17 @@ export const CertificatesPage: React.FC = () => {
         </div>
       </Modal>
 
-      {/* File Attachment Upload & PEM Paste Drawer */}
+      {/* Upload Drawer */}
       <Drawer
         title="上传 SSL 证书"
-        width={520}
+        width={500}
         open={uploadOpen}
         onClose={() => setUploadOpen(false)}
         footer={
           <Space>
             <Button onClick={() => setUploadOpen(false)}>取消</Button>
             <Button type="primary" loading={uploading} onClick={handleUploadSubmit}>
-              上传入库
+              上传
             </Button>
           </Space>
         }
@@ -620,13 +551,11 @@ export const CertificatesPage: React.FC = () => {
           items={[
             {
               key: 'file',
-              label: '本地证书文件上传',
+              label: '文件上传',
               children: (
                 <div className="space-y-4 pt-3">
                   <div>
-                    <div className="mb-1.5 text-[12px] font-medium text-[#181d28]">
-                      证书文件（支持 .crt / .pem / .cer / 合并 PEM）
-                    </div>
+                    <div className="mb-1.5 text-[12.5px] font-medium pc-text">证书文件</div>
                     <input
                       ref={certInputRef}
                       type="file"
@@ -634,23 +563,27 @@ export const CertificatesPage: React.FC = () => {
                       className="hidden"
                       onChange={(e) => setCertFile(e.target.files?.[0] || null)}
                     />
-                    <div className="flex items-center gap-2.5 rounded-[3px] border border-dashed border-[#c5d0e0] bg-[#fafbfd] p-3">
+                    <div
+                      className="flex items-center gap-2.5 rounded-[8px] border border-dashed p-3"
+                      style={{
+                        borderColor: 'var(--pc-border-strong)',
+                        background: 'var(--pc-surface-subtle)'
+                      }}
+                    >
                       <Button
                         icon={<FolderOpenOutlined />}
                         onClick={() => certInputRef.current?.click()}
                       >
-                        选择证书文件
+                        选择文件
                       </Button>
-                      <span className="mono-num truncate text-[12px] text-[#4e5969]">
-                        {certFile ? certFile.name : '未选择文件'}
+                      <span className="mono-num truncate text-[12px] pc-text-muted">
+                        {certFile ? certFile.name : '未选择'}
                       </span>
                     </div>
                   </div>
 
                   <div>
-                    <div className="mb-1.5 text-[12px] font-medium text-[#181d28]">
-                      私钥文件（支持 .key / .pem；若上方已选合并 PEM 可免传）
-                    </div>
+                    <div className="mb-1.5 text-[12.5px] font-medium pc-text">私钥文件</div>
                     <input
                       ref={keyInputRef}
                       type="file"
@@ -658,23 +591,27 @@ export const CertificatesPage: React.FC = () => {
                       className="hidden"
                       onChange={(e) => setKeyFile(e.target.files?.[0] || null)}
                     />
-                    <div className="flex items-center gap-2.5 rounded-[3px] border border-dashed border-[#c5d0e0] bg-[#fafbfd] p-3">
+                    <div
+                      className="flex items-center gap-2.5 rounded-[8px] border border-dashed p-3"
+                      style={{
+                        borderColor: 'var(--pc-border-strong)',
+                        background: 'var(--pc-surface-subtle)'
+                      }}
+                    >
                       <Button
                         icon={<FolderOpenOutlined />}
                         onClick={() => keyInputRef.current?.click()}
                       >
-                        选择私钥文件
+                        选择文件
                       </Button>
-                      <span className="mono-num truncate text-[12px] text-[#4e5969]">
-                        {keyFile ? keyFile.name : '未选择文件'}
+                      <span className="mono-num truncate text-[12px] pc-text-muted">
+                        {keyFile ? keyFile.name : '未选择'}
                       </span>
                     </div>
                   </div>
 
                   <div>
-                    <div className="mb-1.5 text-[12px] font-medium text-[#181d28]">
-                      中间证书链文件（选填，支持 .pem / .ca-bundle / .crt）
-                    </div>
+                    <div className="mb-1.5 text-[12.5px] font-medium pc-text">中间证书链</div>
                     <input
                       ref={chainInputRef}
                       type="file"
@@ -682,23 +619,27 @@ export const CertificatesPage: React.FC = () => {
                       className="hidden"
                       onChange={(e) => setChainFile(e.target.files?.[0] || null)}
                     />
-                    <div className="flex items-center gap-2.5 rounded-[3px] border border-dashed border-[#c5d0e0] bg-[#fafbfd] p-3">
+                    <div
+                      className="flex items-center gap-2.5 rounded-[8px] border border-dashed p-3"
+                      style={{
+                        borderColor: 'var(--pc-border-strong)',
+                        background: 'var(--pc-surface-subtle)'
+                      }}
+                    >
                       <Button
                         icon={<FolderOpenOutlined />}
                         onClick={() => chainInputRef.current?.click()}
                       >
-                        选择证书链文件
+                        选择文件
                       </Button>
-                      <span className="mono-num truncate text-[12px] text-[#4e5969]">
-                        {chainFile ? chainFile.name : '未选择文件'}
+                      <span className="mono-num truncate text-[12px] pc-text-muted">
+                        {chainFile ? chainFile.name : '未选择'}
                       </span>
                     </div>
                   </div>
 
                   <div>
-                    <div className="mb-1.5 text-[12px] font-medium text-[#181d28]">
-                      证书名称（选填，留空自动按证书域名识别命名）
-                    </div>
+                    <div className="mb-1.5 text-[12.5px] font-medium pc-text">证书名称</div>
                     <Input value={fileCertName} onChange={(e) => setFileCertName(e.target.value)} />
                   </div>
                 </div>
@@ -706,24 +647,16 @@ export const CertificatesPage: React.FC = () => {
             },
             {
               key: 'paste',
-              label: 'PEM 文本粘贴',
+              label: 'PEM 粘贴',
               children: (
                 <Form form={pasteForm} layout="vertical" className="pt-3">
                   <Form.Item label="证书名称" name="name" rules={[{ required: true }]}>
                     <Input />
                   </Form.Item>
-                  <Form.Item
-                    label="证书公钥内容 (PEM)"
-                    name="cert_pem"
-                    rules={[{ required: true }]}
-                  >
+                  <Form.Item label="证书公钥 (PEM)" name="cert_pem" rules={[{ required: true }]}>
                     <Input.TextArea rows={7} className="mono-num" />
                   </Form.Item>
-                  <Form.Item
-                    label="私钥内容 (PEM)"
-                    name="key_pem"
-                    rules={[{ required: true }]}
-                  >
+                  <Form.Item label="私钥 (PEM)" name="key_pem" rules={[{ required: true }]}>
                     <Input.TextArea rows={7} className="mono-num" />
                   </Form.Item>
                 </Form>
@@ -733,29 +666,29 @@ export const CertificatesPage: React.FC = () => {
         />
       </Drawer>
 
-      {/* Advanced Custom Self-Signed Drawer */}
+      {/* Custom Self-Signed Drawer */}
       <Drawer
-        title="高级自定义签发证书"
-        width={460}
+        title="自定义签发证书"
+        width={440}
         open={selfOpen}
         onClose={() => setSelfOpen(false)}
         footer={
           <Space>
             <Button onClick={() => setSelfOpen(false)}>取消</Button>
             <Button type="primary" onClick={() => selfForm.submit()}>
-              立即签发
+              签发
             </Button>
           </Space>
         }
       >
         <Form form={selfForm} layout="vertical" onFinish={onSelfSigned}>
-          <Form.Item label="证书名称（选填）" name="name">
+          <Form.Item label="证书名称" name="name">
             <Input />
           </Form.Item>
-          <Form.Item label="主域名或 IP (CN)" name="common_name" rules={[{ required: true }]}>
+          <Form.Item label="主域名 / IP (CN)" name="common_name" rules={[{ required: true }]}>
             <Input className="mono-num" />
           </Form.Item>
-          <Form.Item label="附加域名或 IP (SAN，逗号分隔)" name="san_domains">
+          <Form.Item label="附加 SAN" name="san_domains">
             <Input className="mono-num" />
           </Form.Item>
           <Form.Item label="有效天数" name="valid_days" rules={[{ required: true }]}>
@@ -764,20 +697,17 @@ export const CertificatesPage: React.FC = () => {
         </Form>
       </Drawer>
 
-      {/* Distribute Certificate to Cluster Modal */}
+      {/* Distribute Certificate Modal */}
       <Modal
-        title={syncCert ? `分发证书至实例：${syncCert.name}` : '分发证书'}
-        width={420}
+        title={syncCert ? `分发证书：${syncCert.name}` : '分发证书'}
+        width={400}
         open={syncCert !== null}
         onCancel={() => setSyncCert(null)}
         onOk={onSyncCluster}
-        okText="立即同步"
+        okText="同步"
         cancelText="取消"
       >
-        <div className="space-y-3 py-2">
-          <div className="text-[12px] text-[#5c6470]">
-            自动按目标引擎格式转换（Nginx 拆分 fullchain/privkey，HAProxy 合并 combined.pem）。
-          </div>
+        <div className="py-2">
           <Select
             style={{ width: '100%' }}
             value={syncClusterId}

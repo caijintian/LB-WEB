@@ -205,10 +205,21 @@ def query_port_metrics(
 
     inst_map: Dict[int, Dict] = {}
     for cl in clusters:
-        inst_in = round(sum(float(n.in_mbps or 0.0) for n in cl.nodes if n.role != "backup" or not any(x.role == "master" and x.status == "online" for x in cl.nodes)), 2)
-        inst_out = round(sum(float(n.out_mbps or 0.0) for n in cl.nodes if n.role != "backup" or not any(x.role == "master" and x.status == "online" for x in cl.nodes)), 2)
-        inst_qps = sum(int(n.req_rate or 0) for n in cl.nodes if n.role != "backup" or not any(x.role == "master" and x.status == "online" for x in cl.nodes))
-        inst_conns = sum(int(n.active_conns or 0) for n in cl.nodes if n.role != "backup" or not any(x.role == "master" and x.status == "online" for x in cl.nodes))
+        active_nodes = [
+            n
+            for n in cl.nodes
+            if not (
+                (not n.vip_holder and any(x.vip_holder and x.status == "online" for x in cl.nodes))
+                or (
+                    n.role == "backup"
+                    and any(x.role == "master" and x.status == "online" for x in cl.nodes)
+                )
+            )
+        ]
+        inst_in = round(sum(float(n.in_mbps or 0.0) for n in active_nodes), 2)
+        inst_out = round(sum(float(n.out_mbps or 0.0) for n in active_nodes), 2)
+        inst_qps = sum(int(n.req_rate or 0) for n in active_nodes)
+        inst_conns = sum(int(n.active_conns or 0) for n in active_nodes)
         inst_map[cl.id] = {
             "in_mbps": inst_in,
             "out_mbps": inst_out,
@@ -298,17 +309,26 @@ def query_port_metrics(
             }
         )
 
-    total_in = round(sum(p["in_mbps"] for p in port_items), 2)
-    total_out = round(sum(p["out_mbps"] for p in port_items), 2)
-    total_qps = sum(p["qps"] for p in port_items)
-    total_conns = sum(p["active_conns"] for p in port_items)
+    # Synchronize per-instance metrics with listener port rollups when listeners exist so KPI & cluster cards always match
+    ports_by_cl: Dict[int, List[Dict]] = {}
+    for p_item in port_items:
+        ports_by_cl.setdefault(p_item["cluster_id"], []).append(p_item)
+    for cid, cl_ports in ports_by_cl.items():
+        if cid in inst_map and cl_ports:
+            p_in = round(sum(x["in_mbps"] for x in cl_ports), 2)
+            p_out = round(sum(x["out_mbps"] for x in cl_ports), 2)
+            p_qps = sum(x["qps"] for x in cl_ports)
+            p_conns = sum(x["active_conns"] for x in cl_ports)
+            if p_in > 0 or p_out > 0 or p_qps > 0 or p_conns > 0:
+                inst_map[cid]["in_mbps"] = p_in
+                inst_map[cid]["out_mbps"] = p_out
+                inst_map[cid]["qps"] = p_qps
+                inst_map[cid]["active_conns"] = p_conns
 
-    # If listeners exist with 0 samples yet, fall back to live node counters
-    if total_in == 0 and total_out == 0 and total_conns == 0:
-        total_in = round(sum(v["in_mbps"] for v in inst_map.values()), 2)
-        total_out = round(sum(v["out_mbps"] for v in inst_map.values()), 2)
-        total_qps = sum(v["qps"] for v in inst_map.values())
-        total_conns = sum(v["active_conns"] for v in inst_map.values())
+    total_in = round(sum(v["in_mbps"] for v in inst_map.values()), 2)
+    total_out = round(sum(v["out_mbps"] for v in inst_map.values()), 2)
+    total_qps = sum(v["qps"] for v in inst_map.values())
+    total_conns = sum(v["active_conns"] for v in inst_map.values())
 
     return {
         "range": range_key,

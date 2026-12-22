@@ -23,8 +23,8 @@ export const InlineDotStatus: React.FC<{
   inactiveText?: string
 }> = ({ active, activeText = '运行中', inactiveText = '已停用' }) => (
   <span
-    className={`inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] font-medium ${
-      active ? 'text-[#009a29]' : 'text-[#86909c]'
+    className={`inline-flex items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium ${
+      active ? 'pc-text-success' : 'pc-text-muted'
     }`}
   >
     <span className={`alb-dot ${active ? 'alb-dot-green' : 'alb-dot-gray'}`} />
@@ -52,40 +52,48 @@ export const PoolHealthChip: React.FC<{
   total: number
   onClick?: () => void
 }> = ({ poolName, healthy, total, onClick }) => {
-  const dotCls =
-    total === 0
-      ? 'alb-dot-gray'
-      : healthy === total
-      ? 'alb-dot-green'
-      : healthy > 0
-      ? 'alb-dot-amber'
-      : 'alb-dot-red'
   const txtCls =
     total === 0
-      ? 'text-[#86909c]'
+      ? 'pc-text-muted'
       : healthy === total
-      ? 'text-[#009a29]'
+      ? 'pc-text-success'
       : healthy > 0
-      ? 'text-[#d46b08]'
-      : 'text-[#cb2634]'
+      ? 'pc-text-warn'
+      : 'pc-text-danger'
+
+  const barPct = total > 0 ? Math.round((healthy / total) * 100) : 0
+  const barColor =
+    total === 0
+      ? '#94a3b8'
+      : healthy === total
+      ? '#10b981'
+      : healthy > 0
+      ? '#f59e0b'
+      : '#ef4444'
 
   return (
     <span
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
-      title={`${poolName}（健康 ${healthy}/${total}）`}
+      title={poolName}
       onClick={onClick}
       onKeyDown={onClick ? (e) => e.key === 'Enter' && onClick() : undefined}
-      className={`alb-pool-chip whitespace-nowrap ${onClick ? 'clickable' : ''}`}
+      className={`alb-pool-chip ${onClick ? 'clickable' : ''}`}
     >
-      <span className="mono-num max-w-[122px] truncate font-medium text-[#1d2129]">
-        {poolName}
-      </span>
-      <span
-        className={`mono-num inline-flex shrink-0 items-center gap-1 text-[11.5px] font-semibold ${txtCls}`}
-      >
-        <span className={`alb-dot ${dotCls}`} />
-        {healthy}/{total}
+      <span className="mono-num truncate font-medium pc-text">{poolName}</span>
+      <span className="inline-flex shrink-0 items-center gap-1.5">
+        <span
+          className="h-[5px] w-[28px] overflow-hidden rounded-full"
+          style={{ background: 'var(--pc-surface-hover)' }}
+        >
+          <span
+            className="block h-full rounded-full"
+            style={{ width: `${barPct}%`, backgroundColor: barColor }}
+          />
+        </span>
+        <span className={`mono-num text-[11.5px] font-semibold ${txtCls}`}>
+          {healthy}/{total}
+        </span>
       </span>
     </span>
   )
@@ -116,7 +124,7 @@ export function formatForwardRule(
   const dom = (domains || '').trim()
   const pth = (pathPrefix || '/').trim() || '/'
   if (!dom || dom === '*' || dom === '_') {
-    return { text: `全部域名 · ${pth}`, isCustom: pth !== '/' }
+    return { text: `全部域名 ${pth}`, isCustom: pth !== '/' }
   }
-  return { text: `${dom} · ${pth}`, isCustom: true }
+  return { text: `${dom} ${pth}`, isCustom: true }
 }

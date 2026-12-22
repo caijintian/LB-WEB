@@ -610,8 +610,23 @@ def parse_keepalived_conf(raw_cfg: str) -> Optional[Dict]:
     }
 
 
-def parse_existing_haproxy_cfg(raw_cfg: str) -> Dict:
+def _strip_haproxy_managed_prefix(name: str, prefix: str) -> str:
+    """Normalize OpenLB-generated `fe_` / `be_` prefixes to prevent recursive `be_be_*` duplication."""
+    out = (name or "").strip()
+    pat = rf"^(?:{re.escape(prefix)})+"
+    stripped = re.sub(pat, "", out)
+    return stripped or out
+
+
+def parse_existing_haproxy_cfg(raw_cfg: str, ignore_openlb_managed: bool = False) -> Dict:
     """Parse existing haproxy.cfg (including merged `listen` blocks and conf.d files) into frontends & backends."""
+    if ignore_openlb_managed and raw_cfg:
+        managed_pat = re.compile(
+            rf"{re.escape(OPENLB_BEGIN_MARKER)}.*?{re.escape(OPENLB_END_MARKER)}",
+            re.DOTALL,
+        )
+        raw_cfg = managed_pat.sub("\n", raw_cfg)
+
     frontends: List[Dict] = []
     backends: List[Dict] = []
     section_type = ""
@@ -619,9 +634,16 @@ def parse_existing_haproxy_cfg(raw_cfg: str) -> Dict:
     current_fe: Optional[Dict] = None
     current_be: Optional[Dict] = None
     ignore_current = False
+    in_openlb_managed = False
 
     for raw_line in raw_cfg.splitlines():
         line = raw_line.strip()
+        if line == OPENLB_BEGIN_MARKER:
+            in_openlb_managed = True
+            continue
+        if line == OPENLB_END_MARKER:
+            in_openlb_managed = False
+            continue
         if not line or line.startswith("#"):
             continue
         # Strip inline # comment outside quotes
@@ -648,8 +670,13 @@ def parse_existing_haproxy_cfg(raw_cfg: str) -> Dict:
                 continue
 
             if section_type == "frontend" and sec_name:
+                fe_clean = (
+                    _strip_haproxy_managed_prefix(sec_name, "fe_")
+                    if in_openlb_managed or sec_name.startswith("fe_fe_")
+                    else sec_name
+                )
                 current_fe = {
-                    "name": sec_name,
+                    "name": fe_clean,
                     "bind_address": "0.0.0.0",
                     "bind_port": 0,
                     "protocol": default_mode,
@@ -658,8 +685,13 @@ def parse_existing_haproxy_cfg(raw_cfg: str) -> Dict:
                 }
                 frontends.append(current_fe)
             elif section_type == "backend" and sec_name:
+                be_clean = (
+                    _strip_haproxy_managed_prefix(sec_name, "be_")
+                    if in_openlb_managed or sec_name.startswith("be_be_")
+                    else sec_name
+                )
                 current_be = {
-                    "name": sec_name,
+                    "name": be_clean,
                     "protocol": default_mode,
                     "balance": "roundrobin",
                     "servers": [],
@@ -727,7 +759,12 @@ def parse_existing_haproxy_cfg(raw_cfg: str) -> Dict:
             elif line.startswith("default_backend ") or line.startswith("use_backend "):
                 parts = line.split()
                 if len(parts) >= 2 and (line.startswith("default_backend") or not current_fe["default_backend"]):
-                    current_fe["default_backend"] = parts[1]
+                    raw_be = parts[1]
+                    current_fe["default_backend"] = (
+                        _strip_haproxy_managed_prefix(raw_be, "be_")
+                        if in_openlb_managed or raw_be.startswith("be_be_")
+                        else raw_be
+                    )
 
         if current_be is not None:
             if line.startswith("mode "):
@@ -825,7 +862,8 @@ def parse_existing_nginx_conf(raw_cfg: str) -> Dict:
     def _parse_section(section_text: str, is_stream: bool) -> None:
         proto_default = "tcp" if is_stream else "http"
         for m_up, body in _extract_brace_blocks(section_text, r"\bupstream\s+([A-Za-z0-9_.-]+)"):
-            up_name = m_up.group(1)
+            raw_up_name = m_up.group(1)
+            up_name = re.sub(r"^(?:up_|stream_)+", "", raw_up_name) or raw_up_name
             if up_name in seen_upstreams:
                 continue
             algo = "roundrobin"
@@ -931,7 +969,7 @@ def parse_existing_nginx_conf(raw_cfg: str) -> Dict:
                         upstreams.append(up_obj)
                     target_up = syn_name
                 else:
-                    target_up = raw_target
+                    target_up = re.sub(r"^(?:up_|stream_)+", "", raw_target) or raw_target
 
             base_label = target_up or (domains.split(",")[0] if domains else f"{proto}_{port}")
             lr_name = f"{base_label}-{port}" if str(port) not in base_label else base_label

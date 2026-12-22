@@ -53,7 +53,7 @@ export const CredentialsPage: React.FC = () => {
 
   const handleCreate = async (values: any) => {
     await api.post('/credentials', values)
-    message.success('SSH 凭据已加密保存')
+    message.success('凭据已保存')
     setDrawerOpen(false)
     form.resetFields()
     await loadCreds()
@@ -61,16 +61,21 @@ export const CredentialsPage: React.FC = () => {
 
   const handleDelete = async (id: number) => {
     await api.delete(`/credentials/${id}`)
-    message.success('凭据已删除')
+    message.success('已删除')
     await loadCreds()
   }
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5">
-          <h1 className="m-0 text-[17px] font-semibold text-[#1d2129]">SSH 凭据库</h1>
-          <SoftTag tone="blue">共 {stats.total} 条凭据</SoftTag>
+        <div className="flex flex-wrap items-baseline gap-3">
+          <h1 className="pc-page-title">SSH 凭据库</h1>
+          <span className="text-[12.5px] pc-text-muted">
+            共 <strong className="mono-num pc-text">{stats.total}</strong> 套 · 密码{' '}
+            <strong className="mono-num pc-text">{stats.pwdCount}</strong> · 私钥{' '}
+            <strong className="mono-num pc-text">{stats.keyCount}</strong> ·{' '}
+            <span className="mono-num">AES-256-GCM</span>
+          </span>
         </div>
         {canManageCred && (
           <Button
@@ -87,75 +92,29 @@ export const CredentialsPage: React.FC = () => {
         )}
       </div>
 
-      {/* Scheme A: 3 Clean Summary Cards */}
-      <div className="alb-kpi-grid-3">
-        <div className="alb-kpi-card">
-          <div className="alb-kpi-top">
-            <span>托管凭据总数</span>
-            <SoftTag tone="blue">免密复用</SoftTag>
-          </div>
-          <div className="alb-kpi-val mono-num">
-            {stats.total}
-            <span className="text-[12px] font-normal text-[#86909c]">套认证凭据</span>
-          </div>
-          <div className="alb-kpi-sub">
-            <span>接入计算节点时可直接引用，无需重复明文输入</span>
-          </div>
-        </div>
-
-        <div className="alb-kpi-card">
-          <div className="alb-kpi-top">
-            <span>认证方式分布</span>
-            <SoftTag tone="purple">SSHv2</SoftTag>
-          </div>
-          <div className="alb-kpi-val mono-num">
-            {stats.pwdCount}
-            <span className="text-[12px] font-normal text-[#86909c]">
-              密码 · {stats.keyCount} 私钥
-            </span>
-          </div>
-          <div className="alb-kpi-sub">
-            <span>支持密码直连与 RSA / Ed25519 私钥</span>
-          </div>
-        </div>
-
-        <div className="alb-kpi-card">
-          <div className="alb-kpi-top">
-            <span>密文存储状态</span>
-            <SoftTag tone="green">安全托管</SoftTag>
-          </div>
-          <div className="alb-kpi-val mono-num" style={{ fontSize: 16, paddingTop: 4 }}>
-            AES-256-GCM
-          </div>
-          <div className="alb-kpi-sub">
-            <span>独立随机数加密落盘，前端接口永不回传明文</span>
-          </div>
-        </div>
-      </div>
-
       <div className="sky-panel overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#eef1f6] px-4 py-3">
+        <div className="pc-toolbar-bar">
           <div className="alb-seg-group">
             <button
               type="button"
               className={`alb-seg-btn ${typeTab === 'all' ? 'active' : ''}`}
               onClick={() => setTypeTab('all')}
             >
-              全部凭据 ({stats.total})
+              全部 ({stats.total})
             </button>
             <button
               type="button"
               className={`alb-seg-btn ${typeTab === 'ssh_password' ? 'active' : ''}`}
               onClick={() => setTypeTab('ssh_password')}
             >
-              SSH 密码 ({stats.pwdCount})
+              密码 ({stats.pwdCount})
             </button>
             <button
               type="button"
               className={`alb-seg-btn ${typeTab === 'ssh_key' ? 'active' : ''}`}
               onClick={() => setTypeTab('ssh_key')}
             >
-              SSH 私钥 ({stats.keyCount})
+              私钥 ({stats.keyCount})
             </button>
           </div>
 
@@ -163,7 +122,7 @@ export const CredentialsPage: React.FC = () => {
             <Input
               size="middle"
               style={{ width: 200 }}
-              prefix={<SearchOutlined style={{ color: '#86909c' }} />}
+              prefix={<SearchOutlined className="pc-text-muted" />}
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               allowClear
@@ -187,7 +146,7 @@ export const CredentialsPage: React.FC = () => {
             {
               title: '凭据名称',
               dataIndex: 'name',
-              render: (v: string) => <span className="font-semibold text-[#1d2129]">{v}</span>
+              render: (v: string) => <span className="font-semibold pc-text">{v}</span>
             },
             {
               title: '认证类型',
@@ -200,27 +159,27 @@ export const CredentialsPage: React.FC = () => {
               )
             },
             {
-              title: '登录用户名',
+              title: '用户名',
               dataIndex: 'username',
               width: 140,
-              render: (v: string) => <span className="mono-num text-[12px] text-[#1d2129]">{v}</span>
+              render: (v: string) => <span className="mono-num pc-text">{v}</span>
             },
             {
-              title: '密文托管',
-              width: 145,
+              title: '状态',
+              width: 140,
               render: () => <InlineDotStatus active={true} activeText="AES-256 加密" />
             },
             {
               title: '备注',
               dataIndex: 'description',
               ellipsis: true,
-              render: (v: string) => <span className="text-[12px] text-[#647084]">{v || '-'}</span>
+              render: (v: string) => <span className="pc-text-muted">{v || '-'}</span>
             },
             {
               title: '创建人',
               dataIndex: 'created_by',
               width: 110,
-              render: (v: string) => <span className="mono-num text-[12px] text-[#4e5969]">{v}</span>
+              render: (v: string) => <span className="mono-num pc-text-sec">{v}</span>
             },
             {
               title: '操作',
@@ -228,7 +187,7 @@ export const CredentialsPage: React.FC = () => {
               align: 'right',
               render: (_, r) =>
                 canManageCred && (
-                  <Popconfirm title="确认删除此 SSH 凭据？" onConfirm={() => handleDelete(r.id)}>
+                  <Popconfirm title="确认删除？" onConfirm={() => handleDelete(r.id)}>
                     <Button type="link" size="small" danger style={{ padding: 0 }}>
                       删除
                     </Button>
@@ -241,14 +200,14 @@ export const CredentialsPage: React.FC = () => {
 
       <Drawer
         title="新建 SSH 凭据"
-        width={460}
+        width={440}
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         footer={
           <Space>
             <Button onClick={() => setDrawerOpen(false)}>取消</Button>
             <Button type="primary" onClick={() => form.submit()}>
-              保存凭据
+              保存
             </Button>
           </Space>
         }
@@ -257,7 +216,7 @@ export const CredentialsPage: React.FC = () => {
           <Form.Item label="凭据名称" name="name" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
-          <Form.Item label="凭据类型" name="cred_type" rules={[{ required: true }]}>
+          <Form.Item label="类型" name="cred_type" rules={[{ required: true }]}>
             <Select
               options={[
                 { value: 'ssh_password', label: 'SSH 密码' },
@@ -265,11 +224,11 @@ export const CredentialsPage: React.FC = () => {
               ]}
             />
           </Form.Item>
-          <Form.Item label="SSH 用户名" name="username" rules={[{ required: true }]}>
+          <Form.Item label="用户名" name="username" rules={[{ required: true }]}>
             <Input className="mono-num" />
           </Form.Item>
           <Form.Item
-            label={credType === 'ssh_key' ? '私钥文本' : '登录密码'}
+            label={credType === 'ssh_key' ? '私钥' : '密码'}
             name="secret"
             rules={[{ required: true }]}
           >
@@ -279,7 +238,7 @@ export const CredentialsPage: React.FC = () => {
               <Input.Password />
             )}
           </Form.Item>
-          <Form.Item label="备注说明" name="description">
+          <Form.Item label="备注" name="description">
             <Input />
           </Form.Item>
         </Form>

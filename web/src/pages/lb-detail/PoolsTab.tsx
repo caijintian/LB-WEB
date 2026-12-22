@@ -3,7 +3,6 @@ import { CloudDownloadOutlined, PlusOutlined } from '@ant-design/icons'
 import {
   App as AntdApp,
   Button,
-  Descriptions,
   Drawer,
   Empty,
   Form,
@@ -12,6 +11,7 @@ import {
   Popconfirm,
   Select,
   Space,
+  Spin,
   Switch,
   Table
 } from 'antd'
@@ -201,12 +201,34 @@ export const PoolsTab: React.FC<PoolsTabProps> = ({
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Left Pool List */}
-        <div className="border border-[#e3e9ef] bg-white lg:col-span-3">
-          <div className="flex items-center justify-between border-b border-[#e3e9ef] bg-[#f6f7fb] px-3.5 py-2.5">
-            <span className="text-[12px] font-semibold text-[#181d28]">
+        <div
+          className="overflow-hidden rounded-[4px] border lg:col-span-3"
+          style={{ borderColor: 'var(--pc-border)', background: 'var(--pc-surface)' }}
+        >
+          <div
+            className="flex items-center justify-between gap-2 px-3.5 py-2.5"
+            style={{
+              borderBottom: '1px solid var(--pc-border)',
+              background: 'var(--pc-surface-subtle)'
+            }}
+          >
+            <span className="whitespace-nowrap text-[12.5px] font-semibold pc-text">
               服务器组 ({pools.length})
             </span>
-            <Space size={6}>
+            {canManagePool && (
+              <Button type="primary" size="small" icon={<PlusOutlined />} onClick={openCreatePool}>
+                新建组
+              </Button>
+            )}
+          </div>
+
+          {loading && pools.length === 0 ? (
+            <div className="flex justify-center py-10">
+              <Spin size="small" />
+            </div>
+          ) : pools.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 py-10">
+              <Empty description="暂无后端服务器组" />
               {canManageNode && hasNodes && onSyncRemote && (
                 <Button
                   size="small"
@@ -215,23 +237,12 @@ export const PoolsTab: React.FC<PoolsTabProps> = ({
                   loading={syncingRemote}
                   onClick={onSyncRemote}
                 >
-                  同步
+                  同步存量配置
                 </Button>
               )}
-              {canManagePool && (
-                <Button type="primary" size="small" icon={<PlusOutlined />} onClick={openCreatePool}>
-                  新建组
-                </Button>
-              )}
-            </Space>
-          </div>
-
-          {pools.length === 0 ? (
-            <div className="py-10">
-              <Empty description="暂无后端服务器组" />
             </div>
           ) : (
-            <div className="divide-y divide-[#eff4f9]">
+            <div>
               {pools.map((p) => {
                 const isActive = p.id === selectedPoolId
                 const h = getPoolHealthStats(p)
@@ -247,17 +258,18 @@ export const PoolsTab: React.FC<PoolsTabProps> = ({
                   <div
                     key={p.id}
                     onClick={() => setSelectedPoolId(p.id)}
-                    className={`cursor-pointer px-3.5 py-3 transition-colors ${
-                      isActive
-                        ? 'border-l-[3px] border-l-[#0064c8] bg-[#e8f3ff]/60'
-                        : 'border-l-[3px] border-l-transparent hover:bg-[#f7f8fa]'
-                    }`}
+                    className="cursor-pointer px-3.5 py-3 transition-colors"
+                    style={{
+                      borderBottom: '1px solid var(--pc-border-subtle)',
+                      borderLeft: isActive ? '3px solid var(--pc-brand)' : '3px solid transparent',
+                      background: isActive ? 'var(--pc-brand-soft)' : 'transparent'
+                    }}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-semibold text-[#181d28]">{p.name}</span>
+                      <span className="truncate font-semibold pc-text">{p.name}</span>
                       <ProtocolTag protocol={p.protocol} />
                     </div>
-                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#5f708a]">
+                    <div className="mt-1.5 flex items-center justify-between text-[11.5px] pc-text-muted">
                       <span>{ALGO_LABELS[p.balance_algo] || p.balance_algo}</span>
                       <span className="mono-num inline-flex items-center gap-1">
                         <span className={`alb-dot ${dotCls}`} />
@@ -272,60 +284,88 @@ export const PoolsTab: React.FC<PoolsTabProps> = ({
         </div>
 
         {/* Right Selected Pool Details & Members */}
-        <div className="border border-[#e3e9ef] bg-white lg:col-span-9">
+        <div
+          className="overflow-hidden rounded-[4px] border lg:col-span-9"
+          style={{ borderColor: 'var(--pc-border)', background: 'var(--pc-surface)' }}
+        >
           {!selectedPool ? (
             <div className="py-16">
-              <Empty description="请在左侧选择一个后端服务器组" />
+              <Empty description="请选择服务器组" />
             </div>
           ) : (
             <>
-              <div className="border-b border-[#e3e9ef] bg-[#f6f7fb] px-4 py-3">
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div
+                className="px-4 py-3.5"
+                style={{
+                  borderBottom: '1px solid var(--pc-border)',
+                  background: 'var(--pc-surface)'
+                }}
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <Space size={8}>
-                    <span className="text-[13px] font-semibold text-[#181d28]">
+                    <span className="mono-num text-[14.5px] font-bold pc-text">
                       {selectedPool.name}
                     </span>
                     <ProtocolTag protocol={selectedPool.protocol} />
                   </Space>
                   {canManagePool && (
-                    <Space size={8}>
+                    <Space size={10}>
                       <Button
                         size="small"
                         className="sky-btn-outline"
                         onClick={() => openEditPool(selectedPool)}
                       >
-                        修改健康检查与算法
+                        编辑策略
                       </Button>
                       <Popconfirm
                         title={`确认删除后端组 ${selectedPool.name}？`}
                         onConfirm={() => handleDeletePool(selectedPool.id)}
                       >
-                        <Button size="small" danger>
-                          删除组
+                        <Button type="link" size="small" danger style={{ padding: 0 }}>
+                          删除
                         </Button>
                       </Popconfirm>
                     </Space>
                   )}
                 </div>
 
-                <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3 }}>
-                  <Descriptions.Item label="调度算法">
-                    <span>{ALGO_LABELS[selectedPool.balance_algo] || selectedPool.balance_algo}</span>
-                  </Descriptions.Item>
-                  <Descriptions.Item label="健康检查">
-                    <span className="mono-num">
+                <div
+                  className="flex flex-wrap items-center gap-x-6 gap-y-1.5 rounded-[3px] border px-3 py-2 text-[12.5px]"
+                  style={{
+                    borderColor: 'var(--pc-border)',
+                    background: 'var(--pc-surface-subtle)'
+                  }}
+                >
+                  <div>
+                    <span className="pc-text-muted">调度算法：</span>
+                    <span className="font-medium pc-text">
+                      {ALGO_LABELS[selectedPool.balance_algo] || selectedPool.balance_algo}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="pc-text-muted">健康检查：</span>
+                    <span className="mono-num font-medium pc-text">
                       {selectedPool.health_check_type.toUpperCase()}
                       {selectedPool.health_check_type === 'http'
                         ? ` ${selectedPool.health_check_uri}`
                         : ''}
                     </span>
-                  </Descriptions.Item>
-                  <Descriptions.Item label="探测阈值">
-                    <span className="mono-num">
-                      间隔 {selectedPool.health_check_interval}ms · 连续失败 {selectedPool.health_check_fall} 次摘除 / 成功 {selectedPool.health_check_rise} 次恢复
+                  </div>
+                  <div>
+                    <span className="pc-text-muted">探活策略：</span>
+                    <span className="pc-text">
+                      间隔{' '}
+                      <span className="mono-num font-medium">
+                        {selectedPool.health_check_interval}ms
+                      </span>
+                      ，失败{' '}
+                      <span className="mono-num font-medium">{selectedPool.health_check_fall}</span>{' '}
+                      次摘除，成功{' '}
+                      <span className="mono-num font-medium">{selectedPool.health_check_rise}</span>{' '}
+                      次恢复
                     </span>
-                  </Descriptions.Item>
-                </Descriptions>
+                  </div>
+                </div>
               </div>
 
               <SkylineTableToolbar
@@ -359,30 +399,31 @@ export const PoolsTab: React.FC<PoolsTabProps> = ({
               <Table<BackendServerItem>
                 rowKey="id"
                 pagination={false}
-                scroll={{ x: 'max-content' }}
                 dataSource={selectedPool.servers}
                 columns={[
                   {
                     title: '后端服务器',
                     dataIndex: 'name',
+                    ellipsis: true,
                     render: (v: string, r) => (
                       <div className="flex items-center gap-1.5 whitespace-nowrap">
-                        <span className="font-semibold text-[#181d28]">{v}</span>
+                        <span className="truncate font-semibold pc-text">{v}</span>
                         {r.is_backup && <SoftTag tone="amber">热备</SoftTag>}
                       </div>
                     )
                   },
                   {
-                    title: '业务 IP : 端口',
+                    title: '业务地址',
+                    width: 156,
                     render: (_, r) => (
-                      <span className="mono-num whitespace-nowrap text-[12px] text-[#4a5974]">
+                      <span className="mono-num whitespace-nowrap text-[12.5px] pc-text-sec">
                         {r.address}:{r.port}
                       </span>
                     )
                   },
                   {
-                    title: '权重 (0-256)',
-                    width: 130,
+                    title: '权重',
+                    width: 104,
                     render: (_, r) =>
                       canControlTraffic ? (
                         <WeightStepper
@@ -394,15 +435,15 @@ export const PoolsTab: React.FC<PoolsTabProps> = ({
                       )
                   },
                   {
-                    title: '健康与调度状态',
-                    width: 140,
+                    title: '健康状态',
+                    width: 104,
                     render: (_, r) => <BackendHealthBadge server={r} />
                   },
                   {
                     title: '会话 / 耗时',
-                    width: 112,
+                    width: 96,
                     render: (_, r) => (
-                      <span className="mono-num text-[12px] text-[#79879c]">
+                      <span className="mono-num whitespace-nowrap text-[12px] pc-text-muted">
                         {r.active_sessions} / {r.check_duration_ms}ms
                       </span>
                     )
@@ -410,8 +451,8 @@ export const PoolsTab: React.FC<PoolsTabProps> = ({
                   ...(showActionCol
                     ? [
                         {
-                          title: '实时流量调控（免重启）',
-                          width: 225,
+                          title: '实时调控',
+                          width: 176,
                           align: 'right' as const,
                           render: (_: any, r: BackendServerItem) => (
                             <div className="whitespace-nowrap">

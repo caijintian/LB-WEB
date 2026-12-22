@@ -97,10 +97,10 @@ export const NodesTab: React.FC<NodesTabProps> = ({
       if (!payload.password) delete payload.password
       if (!payload.private_key) delete payload.private_key
       await api.put(`/clusters/nodes/${editingNode.id}`, payload)
-      message.success('节点认证信息已更新')
+      message.success('已更新')
     } else {
       await api.post('/clusters/nodes', { ...values, cluster_id: cluster.id })
-      message.success('计算节点已接入，已完成 VIP 与存量监听自动发现')
+      message.success('节点已接入')
     }
     setDrawerOpen(false)
     setEditingNode(null)
@@ -110,7 +110,7 @@ export const NodesTab: React.FC<NodesTabProps> = ({
 
   const handleRemoveNode = async (nodeId: number) => {
     await api.delete(`/clusters/nodes/${nodeId}`)
-    message.success('节点已移除')
+    message.success('已移除')
     await onChanged()
   }
 
@@ -130,7 +130,10 @@ export const NodesTab: React.FC<NodesTabProps> = ({
   }
 
   return (
-    <div className="border border-[#e3e9ef]">
+    <div
+      className="overflow-hidden rounded-[10px] border"
+      style={{ borderColor: 'var(--pc-border)' }}
+    >
       <SkylineTableToolbar
         leftActions={
           canManageNode && (
@@ -144,7 +147,7 @@ export const NodesTab: React.FC<NodesTabProps> = ({
                 loading={probing}
                 onClick={onProbe}
               >
-                立即巡检节点
+                节点巡检
               </Button>
             </>
           )
@@ -162,8 +165,8 @@ export const NodesTab: React.FC<NodesTabProps> = ({
             title: '节点名称',
             dataIndex: 'name',
             render: (v: string, r) => (
-              <div className="flex items-center gap-1.5 whitespace-nowrap">
-                <span className="font-semibold text-[#181d28]">{v}</span>
+              <div className="flex items-center gap-2 whitespace-nowrap">
+                <span className="font-semibold pc-text">{v}</span>
                 {r.vip_holder && cluster.vip_address && (
                   <SoftTag tone="blue" className="mono-num">
                     VIP {cluster.vip_address}
@@ -174,9 +177,9 @@ export const NodesTab: React.FC<NodesTabProps> = ({
           },
           {
             title: '主机地址',
-            width: 168,
+            width: 175,
             render: (_, r) => (
-              <span className="mono-num whitespace-nowrap text-[12px] text-[#4a5974]">
+              <span className="mono-num whitespace-nowrap text-[12.5px] pc-text-sec">
                 {r.ssh_user}@{r.address}:{r.ssh_port}
               </span>
             )
@@ -188,21 +191,21 @@ export const NodesTab: React.FC<NodesTabProps> = ({
               if (cluster.keepalived_enabled && cluster.vip_address) {
                 if (r.vip_holder) {
                   return cluster.vip_failover_active ? (
-                    <SoftTag tone="amber">主节点 · 备机接管 VIP</SoftTag>
+                    <SoftTag tone="amber">备机接管</SoftTag>
                   ) : (
-                    <SoftTag tone="blue">主节点 · VIP 承载</SoftTag>
+                    <SoftTag tone="blue">主节点</SoftTag>
                   )
                 }
                 if (r.role === 'master') {
-                  return <SoftTag tone="amber">主节点 · VIP 未挂载</SoftTag>
+                  return <SoftTag tone="amber">VIP 未挂载</SoftTag>
                 }
-                return <SoftTag tone="slate">备节点 · 热备待命</SoftTag>
+                return <SoftTag tone="slate">备节点</SoftTag>
               }
               return <SoftTag tone="slate">{ROLE_LABELS[r.role] || '独立节点'}</SoftTag>
             }
           },
           {
-            title: '运行状态',
+            title: '状态',
             width: 96,
             render: (_, r) => (
               <div>
@@ -212,7 +215,7 @@ export const NodesTab: React.FC<NodesTabProps> = ({
                   inactiveText={r.status === 'degraded' ? '异常' : '离线'}
                 />
                 {r.status !== 'online' && r.last_error && (
-                  <div className="mt-0.5 text-[11px] text-[#cb2634]">{r.last_error}</div>
+                  <div className="mt-0.5 text-[11px] pc-text-danger">{r.last_error}</div>
                 )}
               </div>
             )
@@ -220,14 +223,10 @@ export const NodesTab: React.FC<NodesTabProps> = ({
           {
             title: '引擎版本',
             dataIndex: 'engine_version',
-            width: 128,
+            width: 132,
             render: (v: string) => {
-              if (!v) {
-                return <span className="text-[12px] text-[#86909c]">待探测</span>
-              }
-              if (v === '未安装') {
-                return <SoftTag tone="red">未安装</SoftTag>
-              }
+              if (!v) return <span className="pc-text-faint">-</span>
+              if (v === '未安装') return <SoftTag tone="red">未安装</SoftTag>
               return (
                 <SoftTag tone={cluster.engine === 'nginx' ? 'green' : 'blue'} className="mono-num">
                   {v}
@@ -238,8 +237,8 @@ export const NodesTab: React.FC<NodesTabProps> = ({
           {
             title: '活跃连接',
             dataIndex: 'active_conns',
-            width: 84,
-            render: (v: number) => <span className="mono-num text-[12px]">{v}</span>
+            width: 90,
+            render: (v: number) => <span className="mono-num">{v}</span>
           },
           {
             title: '操作',
@@ -255,7 +254,7 @@ export const NodesTab: React.FC<NodesTabProps> = ({
                       style={{ padding: 0 }}
                       onClick={() => openEditDrawer(r)}
                     >
-                      修改认证
+                      认证
                     </Button>
                     <span className="ali-sep">|</span>
                   </>
@@ -272,15 +271,12 @@ export const NodesTab: React.FC<NodesTabProps> = ({
                     fetchLogs(r, 'access', '')
                   }}
                 >
-                  运行日志
+                  日志
                 </Button>
                 {canManageNode && (
                   <>
                     <span className="ali-sep">|</span>
-                    <Popconfirm
-                      title="确认从实例中移除该节点？"
-                      onConfirm={() => handleRemoveNode(r.id)}
-                    >
+                    <Popconfirm title="确认移除该节点？" onConfirm={() => handleRemoveNode(r.id)}>
                       <Button type="link" size="small" danger style={{ padding: 0 }}>
                         移除
                       </Button>
@@ -293,17 +289,16 @@ export const NodesTab: React.FC<NodesTabProps> = ({
         ]}
       />
 
-      {/* Clean Cloud-Style Node Onboarding Drawer (Zero Underlying Paths) */}
       <Drawer
-        title={editingNode ? `修改节点认证：${editingNode.name}` : `接入计算节点：${cluster.name}`}
-        width={480}
+        title={editingNode ? `修改认证：${editingNode.name}` : `接入节点：${cluster.name}`}
+        width={460}
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         footer={
           <Space>
             <Button onClick={() => setDrawerOpen(false)}>取消</Button>
             <Button type="primary" onClick={() => form.submit()}>
-              保存并自动探测
+              保存
             </Button>
           </Space>
         }
@@ -313,7 +308,7 @@ export const NodesTab: React.FC<NodesTabProps> = ({
             <Form.Item label="节点名称" name="name" rules={[{ required: true }]}>
               <Input />
             </Form.Item>
-            <Form.Item label="主机 IP 地址" name="address" rules={[{ required: true }]}>
+            <Form.Item label="主机 IP" name="address" rules={[{ required: true }]}>
               <Input className="mono-num" />
             </Form.Item>
             <Form.Item label="SSH 端口" name="ssh_port" rules={[{ required: true }]}>
@@ -324,28 +319,28 @@ export const NodesTab: React.FC<NodesTabProps> = ({
             </Form.Item>
           </div>
 
-          <Form.Item label="SSH 认证方式" name="auth_method" rules={[{ required: true }]}>
+          <Form.Item label="认证方式" name="auth_method" rules={[{ required: true }]}>
             <Select
               options={[
-                { value: 'credential', label: '引用平台 SSH 凭据库' },
-                { value: 'password', label: '独立密码直连' },
-                { value: 'key', label: '独立私钥直连' }
+                { value: 'credential', label: 'SSH 凭据库' },
+                { value: 'password', label: '密码' },
+                { value: 'key', label: '私钥' }
               ]}
             />
           </Form.Item>
 
           {authMethod === 'password' && (
-            <Form.Item label="SSH 密码（修改时留空则保持不变）" name="password">
+            <Form.Item label="SSH 密码" name="password">
               <Input.Password />
             </Form.Item>
           )}
           {authMethod === 'key' && (
-            <Form.Item label="SSH 私钥原文" name="private_key">
+            <Form.Item label="SSH 私钥" name="private_key">
               <Input.TextArea rows={5} className="mono-num" />
             </Form.Item>
           )}
           {authMethod === 'credential' && (
-            <Form.Item label="选择平台 SSH 凭据" name="credential_id" rules={[{ required: true }]}>
+            <Form.Item label="SSH 凭据" name="credential_id" rules={[{ required: true }]}>
               <Select
                 options={creds.map((c) => ({ value: c.id, label: `${c.name} (${c.username})` }))}
               />
@@ -355,7 +350,7 @@ export const NodesTab: React.FC<NodesTabProps> = ({
       </Drawer>
 
       <Drawer
-        title={logNode ? `节点运行日志：${logNode.name} (${logNode.address})` : '节点运行日志'}
+        title={logNode ? `运行日志：${logNode.name}` : '运行日志'}
         width={760}
         open={logNode !== null}
         onClose={() => setLogNode(null)}
@@ -363,43 +358,37 @@ export const NodesTab: React.FC<NodesTabProps> = ({
         {logNode && (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-3">
-              <Space size={6}>
-                <span className="text-[12px] text-[#5f708a]">日志类型</span>
-                <Select
-                  style={{ width: 120 }}
-                  value={logType}
-                  onChange={(t) => {
-                    setLogType(t)
-                    fetchLogs(logNode, t, logFilter)
-                  }}
-                  options={[
-                    { value: 'access', label: '访问日志' },
-                    { value: 'error', label: '错误日志' }
-                  ]}
-                />
-              </Space>
-              <Space size={6}>
-                <span className="text-[12px] text-[#5f708a]">关键字过滤</span>
-                <Input
-                  style={{ width: 180 }}
-                  value={logFilter}
-                  onChange={(e) => setLogFilter(e.target.value)}
-                  onPressEnter={() => fetchLogs(logNode, logType, logFilter)}
-                />
-              </Space>
+              <Select
+                style={{ width: 120 }}
+                value={logType}
+                onChange={(t) => {
+                  setLogType(t)
+                  fetchLogs(logNode, t, logFilter)
+                }}
+                options={[
+                  { value: 'access', label: '访问日志' },
+                  { value: 'error', label: '错误日志' }
+                ]}
+              />
+              <Input
+                style={{ width: 200 }}
+                value={logFilter}
+                onChange={(e) => setLogFilter(e.target.value)}
+                onPressEnter={() => fetchLogs(logNode, logType, logFilter)}
+              />
               <Button
                 type="primary"
                 icon={<SearchOutlined />}
                 loading={logLoading}
                 onClick={() => fetchLogs(logNode, logType, logFilter)}
               >
-                拉取日志
+                查询
               </Button>
             </div>
 
             <SkylineCodeDiff
               title={`${logNode.name} · ${logType}.log`}
-              content={logText || '暂无日志输出'}
+              content={logText || '暂无日志'}
               maxHeight={520}
             />
           </div>

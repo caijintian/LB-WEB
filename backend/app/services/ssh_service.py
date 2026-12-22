@@ -256,7 +256,9 @@ def _parse_ss_port_conns(text: str) -> Dict[int, int]:
         parts = line.split()
         if len(parts) < 4:
             continue
-        local_addr = parts[3]
+        # `ss -Htan state established` omits the State column (Recv-Q Send-Q Local Peer);
+        # unfiltered `ss -Htan` includes State at index 0 (State Recv-Q Send-Q Local Peer).
+        local_addr = parts[2] if parts[0].isdigit() else parts[3]
         m = re.search(r":(\d+)$", local_addr)
         if m:
             port = int(m.group(1))
@@ -345,15 +347,26 @@ def _record_port_samples(
             )
     else:
         # Distribute node bandwidth proportionally across active listener ports by connection count
-        total_port_conns = sum(port_conns_map.get(lr.bind_port, 0) for lr in listeners)
+        port_listener_counts: Dict[int, int] = {}
+        for lr in listeners:
+            bp = int(lr.bind_port)
+            port_listener_counts[bp] = port_listener_counts.get(bp, 0) + 1
+        port_seen_idx: Dict[int, int] = {}
+        total_unique_conns = sum(port_conns_map.get(bp, 0) for bp in port_listener_counts)
         n_count = max(len(listeners), 1)
         for lr in listeners:
-            p_conns = port_conns_map.get(lr.bind_port, 0)
-            ratio = (p_conns / total_port_conns) if total_port_conns > 0 else (1.0 / n_count)
+            bp = int(lr.bind_port)
+            raw_p_conns = port_conns_map.get(bp, 0)
+            share_n = port_listener_counts[bp]
+            idx_in_port = port_seen_idx.get(bp, 0)
+            port_seen_idx[bp] = idx_in_port + 1
+            # Exact integer partition across listeners sharing the same bind_port
+            p_conns = (raw_p_conns // share_n) + (1 if idx_in_port < (raw_p_conns % share_n) else 0)
+            ratio = (p_conns / total_unique_conns) if total_unique_conns > 0 else (1.0 / n_count)
             in_m = round(node_in_mbps * ratio, 2)
             out_m = round(node_out_mbps * ratio, 2)
             qps_v = int(round(node_qps * ratio))
-            conns_v = p_conns if total_port_conns > 0 else int(round(node_conns * ratio))
+            conns_v = p_conns
             load_pct = min(100, max(int(round(conns_v / 20.0)), int(round((in_m + out_m) / 2.5))))
             db.add(
                 PortMetricSample(
@@ -750,11 +763,11 @@ def _fetch_remote_lb_bundle(
         timeout=8,
     )
 
-    # Expand main nginx.conf with included http & stream conf files in-place (with POSIX sh fallback if python3 absent)
+    # Expand main nginx.conf with included http & stream conf files in-place (excluding openlb_*.conf artifacts)
     sh_fallback = (
         f"(cat '{main_cfg_path}' 2>/dev/null; "
-        f"printf '\\nhttp {{\\n'; for f in '{http_inc_dir}'/*.conf; do [ -f \"$f\" ] && cat \"$f\" && printf '\\n'; done; printf '}}\\n'; "
-        f"if [ -d '{stream_inc_dir}' ]; then printf '\\nstream {{\\n'; for f in '{stream_inc_dir}'/*.conf; do [ -f \"$f\" ] && cat \"$f\" && printf '\\n'; done; printf '}}\\n'; fi) 2>/dev/null || true"
+        f"printf '\\nhttp {{\\n'; for f in '{http_inc_dir}'/*.conf; do [ -f \"$f\" ] || continue; case \"$(basename \"$f\")\" in openlb_*.conf) continue ;; esac; cat \"$f\" && printf '\\n'; done; printf '}}\\n'; "
+        f"if [ -d '{stream_inc_dir}' ]; then printf '\\nstream {{\\n'; for f in '{stream_inc_dir}'/*.conf; do [ -f \"$f\" ] || continue; case \"$(basename \"$f\")\" in openlb_*.conf) continue ;; esac; cat \"$f\" && printf '\\n'; done; printf '}}\\n'; fi) 2>/dev/null || true"
     )
     expand_py = f"""python3 -c '
 import glob, os, re
@@ -775,7 +788,8 @@ def repl(m):
         pat = c1 if glob.glob(c1) else c2
     out = []
     for fp in sorted(glob.glob(pat)):
-        if os.path.isfile(fp) and not fp.endswith(".bak"):
+        bname = os.path.basename(fp)
+        if os.path.isfile(fp) and not fp.endswith(".bak") and not bname.startswith("openlb_"):
             out.append(open(fp, encoding="utf-8", errors="replace").read())
     return "\\n".join(out)
 print(re.sub(r"\\binclude\\s+([^;]+);", repl, txt))
@@ -935,11 +949,13 @@ def sync_discovered_routing(db: Session, cluster: LBCluster, raw_config: str) ->
     created_pools = 0
     created_servers = 0
     created_listeners = 0
+    has_existing_rules = bool(existing_pools or existing_listeners)
 
     if cluster.engine == "haproxy":
-        parsed = parse_existing_haproxy_cfg(raw_config)
+        parsed = parse_existing_haproxy_cfg(raw_config, ignore_openlb_managed=has_existing_rules)
         for be in parsed["backends"]:
-            pool = existing_pools.get(be["name"])
+            base_be_name = re.sub(r"^(?:be_)+", "", be["name"]) or be["name"]
+            pool = existing_pools.get(be["name"]) or existing_pools.get(base_be_name)
             if not pool:
                 algo = (
                     be["balance"]
@@ -980,13 +996,14 @@ def sync_discovered_routing(db: Session, cluster: LBCluster, raw_config: str) ->
 
         for fe in parsed["frontends"]:
             b_port = int(fe["bind_port"])
+            raw_def_be = fe.get("default_backend", "")
+            base_def_be = re.sub(r"^(?:be_)+", "", raw_def_be) or raw_def_be
+            target_pool = existing_pools.get(raw_def_be) or existing_pools.get(base_def_be)
             if (b_port, fe["name"]) in existing_lr_keys or b_port in existing_lr_ports:
                 existing_lr = existing_lr_ports.get(b_port)
-                target_pool = existing_pools.get(fe.get("default_backend", ""))
                 if existing_lr and not existing_lr.default_pool_id and target_pool:
                     existing_lr.default_pool_id = target_pool.id
                 continue
-            target_pool = existing_pools.get(fe.get("default_backend", ""))
             lr = ListenerRoute(
                 cluster_id=cluster.id,
                 name=fe["name"],
@@ -1251,7 +1268,17 @@ def probe_node(db: Session, node: LBNode, force_sync_routing: bool = False) -> D
         )
 
         _, ss_out, _ = _exec(client, "ss -Htan state established 2>/dev/null || true", timeout=4)
-        port_conns_map = _parse_ss_port_conns(ss_out)
+        raw_port_conns = _parse_ss_port_conns(ss_out)
+        ssh_p = int(node.ssh_port or 22)
+        listener_ports = {
+            int(lr.bind_port)
+            for lr in db.query(ListenerRoute).filter(ListenerRoute.cluster_id == cluster.id).all()
+        }
+        port_conns_map = {
+            p: cnt
+            for p, cnt in raw_port_conns.items()
+            if p != ssh_p and (not listener_ports or p in listener_ports)
+        }
 
         is_passive_backup = (not vip_holder) and any(
             n.vip_holder and n.status == "online"
@@ -1295,6 +1322,14 @@ def probe_node(db: Session, node: LBNode, force_sync_routing: bool = False) -> D
                 in_mbps = nic_in_mbps
                 out_mbps = nic_out_mbps
                 active_conns = sum(port_conns_map.values())
+                if not is_passive_backup and is_active:
+                    _probe_nginx_backends_via_node(
+                        client=client,
+                        db=db,
+                        cluster=cluster,
+                        now=now,
+                        vts_upstreams=None,
+                    )
         else:
             status_url = node.stub_status_url or "http://127.0.0.1/nginx_status"
             _, stub_out, _ = _exec(client, f"curl -fsS --max-time 2 '{status_url}' 2>/dev/null || true", timeout=5)
@@ -1305,7 +1340,10 @@ def probe_node(db: Session, node: LBNode, force_sync_routing: bool = False) -> D
                     try:
                         vts = json.loads(stub_out)
                         conns_obj = vts.get("connections", {})
-                        active_conns = int(conns_obj.get("active", 0))
+                        vts_active = int(conns_obj.get("active", 0))
+                        active_conns = (
+                            sum(port_conns_map.values()) if listener_ports else max(0, vts_active - 1)
+                        )
                         total_reqs = int(conns_obj.get("requests", 0))
                         server_zones = vts.get("serverZones", {})
                         vts_upstreams = vts.get("upstreamZones", {})
@@ -1317,8 +1355,12 @@ def probe_node(db: Session, node: LBNode, force_sync_routing: bool = False) -> D
                         )
                     except Exception:
                         in_mbps, out_mbps = nic_in_mbps, nic_out_mbps
+                        active_conns = sum(port_conns_map.values())
                 else:
-                    active_conns, total_reqs = _parse_nginx_stub_status(stub_out)
+                    stub_active, total_reqs = _parse_nginx_stub_status(stub_out)
+                    active_conns = (
+                        sum(port_conns_map.values()) if listener_ports else max(0, stub_active - 1)
+                    )
                     _, _, req_rate = _compute_delta_rates(
                         f"ngx_stub:{node.id}", rx_bytes, tx_bytes, total_reqs
                     )

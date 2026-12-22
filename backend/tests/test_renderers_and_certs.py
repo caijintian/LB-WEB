@@ -345,3 +345,85 @@ def test_standalone_cli_env_and_dotenv(tmp_path):
     openlb_cli._apply_prestart_env(ns)
     assert os.environ["OPENLB_ENV_FILE"] == str(env_f.resolve())
     assert Path(os.environ["DATA_DIR"]) == (tmp_path / "custom_data").resolve()
+
+
+def test_sync_remote_idempotency_no_be_prefix_explosion():
+    from app.database import SessionLocal
+    from app.models import BackendServer, LBCluster, ListenerRoute, UpstreamPool
+    from app.services.renderer_service import (
+        merge_haproxy_managed_block,
+        render_haproxy_config,
+        render_haproxy_managed_sections,
+    )
+    from app.services.ssh_service import sync_discovered_routing
+
+    db = SessionLocal()
+    try:
+        cl = LBCluster(name="hap-idempotent-sync", engine="haproxy")
+        db.add(cl)
+        db.commit()
+        db.refresh(cl)
+
+        p = UpstreamPool(cluster_id=cl.id, name="grafana", protocol="http", balance_algo="roundrobin")
+        db.add(p)
+        db.commit()
+        db.refresh(p)
+        db.add(BackendServer(pool_id=p.id, name="gf1", address="10.20.30.36", port=3000, weight=100))
+        db.add(
+            ListenerRoute(
+                cluster_id=cl.id,
+                name="granfa",
+                protocol="http",
+                bind_address="10.20.30.136",
+                bind_port=3000,
+                default_pool_id=p.id,
+                enabled=True,
+            )
+        )
+        db.commit()
+
+        host_base = (
+            "global\n    daemon\ndefaults\n    mode http\n"
+            "listen jms-web\n    bind 10.20.30.136:80\n    server s1 10.20.30.210:80 check\n"
+        )
+        managed = render_haproxy_managed_sections(db, cl)
+        merged_cfg = merge_haproxy_managed_block(host_base, managed, render_haproxy_config(db, cl))
+        assert "backend be_grafana" in merged_cfg
+
+        # Simulate clicking sync-remote multiple times against the merged config
+        st1 = sync_discovered_routing(db, cl, merged_cfg)
+        db.commit()
+        assert st1["created_pools"] == 1  # only unmanaged `jms-web` imported
+        st2 = sync_discovered_routing(db, cl, merged_cfg)
+        db.commit()
+        assert st2["created_pools"] == 0
+        assert st2["created_listeners"] == 0
+
+        pool_names = [
+            x.name for x in db.query(UpstreamPool).filter(UpstreamPool.cluster_id == cl.id).all()
+        ]
+        assert sorted(pool_names) == ["grafana", "jms-web"]
+    finally:
+        db.close()
+
+
+def test_parse_ss_port_conns_both_formats():
+    from app.services.ssh_service import _parse_ss_port_conns
+
+    # 4-column output produced by `ss -Htan state established` (omits State column)
+    ss_filtered = (
+        "0      0      10.20.30.136:6443   10.20.30.131:48192\n"
+        "0      0      10.20.30.136:6443   10.20.30.132:50318\n"
+        "0      0      10.20.30.134:39120  10.20.30.128:6443\n"
+        "0      0      10.20.30.134:22     10.20.30.140:51234\n"
+    )
+    parsed_4 = _parse_ss_port_conns(ss_filtered)
+    assert parsed_4[6443] == 2
+    assert parsed_4[22] == 1
+    assert 48192 not in parsed_4
+
+    # 5-column output produced by `ss -Htan` without single-state filter
+    ss_5col = "ESTAB  0      0      10.20.30.47:9090    10.20.20.126:61230\n"
+    parsed_5 = _parse_ss_port_conns(ss_5col)
+    assert parsed_5 == {9090: 1}
+
