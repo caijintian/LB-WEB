@@ -1,4 +1,20 @@
+<div align="center">
+
+<img src="web/public/favicon.svg" alt="OpenLB Logo" width="56" height="56" />
+
 # OpenLB
+
+![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=flat-square&logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-18.3-61DAFB?style=flat-square&logo=react&logoColor=black)
+![Ant Design](https://img.shields.io/badge/Ant%20Design-6.7-1677FF?style=flat-square&logo=antdesign&logoColor=white)
+![Engines](https://img.shields.io/badge/Engines-HAProxy%20%7C%20Nginx%20%7C%20Keepalived-4B5563?style=flat-square)
+![Prometheus](https://img.shields.io/badge/Prometheus-%2Fmetrics-E6522C?style=flat-square&logo=prometheus&logoColor=white)
+![GitHub Release](https://img.shields.io/github/v/release/caijintian/openlb-platform?style=flat-square&color=1f6feb)
+![GitHub Last Commit](https://img.shields.io/github/last-commit/caijintian/openlb-platform?style=flat-square)
+![GitHub Stars](https://img.shields.io/github/stars/caijintian/openlb-platform?style=flat-square)
+
+</div>
 
 用来管存量 Linux 主机上 HAProxy、Nginx（包括 OpenResty / Tengine 和源码编译路径）以及 Keepalived 的 Web 控制台。走 SSH/SFTP 无代理模式，不用在业务机上装 Agent。
 
