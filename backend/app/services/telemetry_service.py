@@ -129,7 +129,7 @@ def render_prometheus_metrics(db: Session) -> str:
         "openlb_build_info",
         "gauge",
         "OpenLB control plane build and supported engine metadata",
-        [({"version": "1.0.0", "engines": "haproxy,nginx,keepalived"}, 1)],
+        [({"version": "1.1.0", "engines": "haproxy,nginx,keepalived"}, 1)],
     )
     _emit_family(
         lines,

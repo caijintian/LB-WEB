@@ -7,7 +7,7 @@ import sys
 
 import uvicorn
 
-OPENLB_VERSION = "1.0.0"
+OPENLB_VERSION = "1.1.0"
 
 
 def _apply_prestart_env(args: argparse.Namespace) -> None:

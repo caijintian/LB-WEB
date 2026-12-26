@@ -26,17 +26,29 @@
 
 ## 截图
 
-监听管理（L4 TCP / L7 HTTP / HTTPS，支持侧滑调权和摘流）：
+登录界面：
+
+![登录界面](docs/images/login.png)
+
+流量与端口监控（带宽、并发、CPS、QPS、状态码与耗时趋势）：
+
+![流量与端口监控](docs/images/monitor.png)
+
+实例与 Keepalived VIP 主备状态：
+
+![实例与 VIP 状态管理](docs/images/nodes-vip.png)
+
+监听管理（L4 TCP / L7 HTTP / HTTPS，支持 IP 访问控制与端口冲突校验）：
 
 ![监听管理控制台](docs/images/listeners.png)
-
-节点探测与 Keepalived VIP 主备状态：
-
-![节点与 VIP 状态管理](docs/images/nodes-vip.png)
 
 链路拓扑（节点 -> 监听器 -> 后端组 -> 后端成员）：
 
 ![流量链路拓扑](docs/images/topology.png)
+
+配置文件比对与发布快照回滚（HAProxy / Keepalived）：
+
+![配置文件比对与回滚](docs/images/config-diff.png)
 
 ## 主要功能
 
