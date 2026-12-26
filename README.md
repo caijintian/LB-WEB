@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="web/public/favicon.svg" alt="OpenLB Logo" width="56" height="56" />
+<img src="web/public/favicon.svg" alt="LB WEB Logo" width="56" height="56" />
 
-# OpenLB
+# LB WEB
 
 ![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=flat-square&logo=fastapi&logoColor=white)
@@ -10,9 +10,9 @@
 ![Ant Design](https://img.shields.io/badge/Ant%20Design-6.7-1677FF?style=flat-square&logo=antdesign&logoColor=white)
 ![Engines](https://img.shields.io/badge/Engines-HAProxy%20%7C%20Nginx%20%7C%20Keepalived-4B5563?style=flat-square)
 ![Prometheus](https://img.shields.io/badge/Prometheus-%2Fmetrics-E6522C?style=flat-square&logo=prometheus&logoColor=white)
-![GitHub Release](https://img.shields.io/github/v/release/caijintian/openlb-platform?style=flat-square&color=1f6feb)
-![GitHub Last Commit](https://img.shields.io/github/last-commit/caijintian/openlb-platform?style=flat-square)
-![GitHub Stars](https://img.shields.io/github/stars/caijintian/openlb-platform?style=flat-square)
+![GitHub Release](https://img.shields.io/github/v/release/caijintian/LB-WEB?style=flat-square&color=1f6feb)
+![GitHub Last Commit](https://img.shields.io/github/last-commit/caijintian/LB-WEB?style=flat-square)
+![GitHub Stars](https://img.shields.io/github/stars/caijintian/LB-WEB?style=flat-square)
 
 </div>
 
@@ -42,7 +42,8 @@
 
 - **自动扫环境**：通过 `/proc/<pid>/exe`、`systemctl cat` 和常见路径找 HAProxy、Nginx、Keepalived 二进制和配置文件，不用手填路径和主备角色。
 - **解析存量配置**：接入后把已有的 `haproxy.cfg`、`nginx.conf`、`conf.d/*.conf`、`stream/*.conf` 解析进监听和后端组列表。
-- **改前预检与回滚**：先校验（`haproxy -c -f` / `nginx -t`）再 reload，备机失败就自动恢复旧配置。
+- **改前预检与回滚**：先校验（`haproxy -c -f` / `nginx -t`）再 reload，备机失败就自动恢复旧配置；创建/编辑监听自动校验端口冲突。
+- **访问控制（ACL）**：支持监听级 IP 黑白名单策略配置与实时同步下发。
 - **调权与探活**：HAProxy 走 Unix Socket 直接改 `READY`/`DRAIN`/`MAINT` 和权重；Nginx 改写 upstream 片段后热重载并做 TCP 探活测延迟。
 - **SSL 证书**：支持上传、PEM 导入或自签，HAProxy 自动拼成 `combined.pem`，Nginx 拆成 `fullchain.pem` 和 `privkey.pem` 分发重载。
 - **监控与审计**：自带 `/metrics` 给 Prometheus / 夜莺抓；控制台看带宽、连接数、QPS、日志过滤、操作记录和 CSV 导出。
@@ -54,7 +55,7 @@
 
 ```bash
 ARCH=$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
-curl -LO "https://github.com/caijintian/openlb-platform/releases/latest/download/openlb-linux-${ARCH}.tar.gz"
+curl -LO "https://github.com/caijintian/LB-WEB/releases/latest/download/openlb-linux-${ARCH}.tar.gz"
 tar -xzf "openlb-linux-${ARCH}.tar.gz"
 cd "openlb-linux-${ARCH}"
 
@@ -87,8 +88,8 @@ bash scripts/build_linux_binary.sh
 ### 2. Docker Compose
 
 ```bash
-git clone git@github.com:caijintian/openlb-platform.git
-cd openlb-platform
+git clone git@github.com:caijintian/LB-WEB.git
+cd LB-WEB
 cp .env.example .env
 docker compose up -d --build
 ```
@@ -152,7 +153,7 @@ openlb_ssl_cert_expiring_soon == 1
 ## 目录
 
 ```text
-openlb-platform/
+LB-WEB/
 ├── backend/
 │   ├── app/
 │   │   ├── main.py              # FastAPI 入口、静态文件、/metrics
