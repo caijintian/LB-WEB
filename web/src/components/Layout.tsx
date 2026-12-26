@@ -1,60 +1,92 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useId, useMemo, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { DownOutlined, LineChartOutlined, LogoutOutlined } from '@ant-design/icons'
-import { Dropdown, Input, Layout as AntLayout, Modal, Tooltip } from 'antd'
+import { KeyOutlined, LogoutOutlined } from '@ant-design/icons'
+import { App as AntdApp, Button, Dropdown, Form, Input, Modal, Tooltip } from 'antd'
 import type { MenuProps } from 'antd'
+import { ChevronDown, Moon, PanelLeft, Search, Sun } from 'lucide-react'
 import { api } from '../api/client'
 import { useAuth } from '../context/AuthContext'
 import { useCluster } from '../context/ClusterContext'
 import { useThemeMode } from '../context/ThemeContext'
 import type { ListenerRouteItem, UpstreamPoolItem } from '../types'
-import {
-  ProtocolTag,
-  SoftTag,
-  getPoolHealthStats,
-  resolveDisplayEndpointHost
-} from './skyline/CloudBadges'
-import {
-  IconActivity,
-  IconAuditDoc,
-  IconKeyRound,
-  IconMoon,
-  IconPoolNodes,
-  IconRouteSwitch,
-  IconSearchLens,
-  IconServerStack,
-  IconShieldCheck,
-  IconSidebarToggle,
-  IconSun,
-  IconUsersCog
-} from './skyline/NavIcons'
-
-const { Header, Sider, Content } = AntLayout
+import { getDefaultRouteForPerms } from '../utils/formatters'
+import { resolveDisplayEndpointHost } from './skyline/CloudBadges'
 
 export const BrandMark: React.FC<{ size?: number; inverted?: boolean }> = ({
-  size = 24,
+  size = 22,
   inverted = false
 }) => {
-  const outerStroke = inverted ? '#f8fafc' : 'var(--pc-text)'
-  const innerStroke = inverted ? '#3b82f6' : 'var(--pc-brand)'
+  const uid = useId().replace(/:/g, '')
+  const maskId = `lb-owl-mask-${uid}`
+  const fg = inverted ? '#ffffff' : '#111827'
+
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 28 28"
+      viewBox="0 0 100 100"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
+      style={{ flexShrink: 0 }}
     >
-      <path
-        d="M14 2.5L24 8.25V19.75L14 25.5L4 19.75V8.25L14 2.5Z"
-        stroke={outerStroke}
-        strokeWidth="2.1"
-        strokeLinejoin="miter"
-      />
-      <path d="M9.5 11.2H18.5" stroke={innerStroke} strokeWidth="2.3" strokeLinecap="square" />
-      <path d="M9.5 16.8H18.5" stroke={innerStroke} strokeWidth="2.3" strokeLinecap="square" />
-      <path d="M14 11.2V16.8" stroke={outerStroke} strokeWidth="2.1" />
+      <defs>
+        <mask id={maskId}>
+          <rect width="100" height="100" fill="black" />
+          {/* Main sturdy owl silhouette + symmetrical folded wings + talons */}
+          <path
+            d="M25 14 L38 22 C45 19.5 55 19.5 62 22 L75 14 L73 29 C80 37 84 49 82 63 C80 77 68 86 50 87 C32 86 20 77 18 63 C16 49 20 37 27 29 Z"
+            fill="white"
+          />
+          <path d="M23 44 C14 53 14 69 23.5 80 C28.5 74 30.5 63 29.5 50 Z" fill="white" />
+          <path d="M77 44 C86 53 86 69 76.5 80 C71.5 74 69.5 63 70.5 50 Z" fill="white" />
+          <path
+            d="M39 87 L37 92.5 M43.5 87 L43.5 92.5 M56.5 87 L56.5 92.5 M61 87 L63 92.5"
+            stroke="white"
+            strokeWidth="3.4"
+            strokeLinecap="round"
+          />
+          {/* Negative-space cutouts (transparent to any background) */}
+          <path
+            d="M27.5 46 C31.5 57 31 69 25 79.5"
+            stroke="black"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M72.5 46 C68.5 57 69 69 75 79.5"
+            stroke="black"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M37 57 C42 62 58 62 63 57"
+            stroke="black"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M40 67 C44.5 71 55.5 71 60 67"
+            stroke="black"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+          <path
+            d="M44 76 C47 78.5 53 78.5 56 76"
+            stroke="black"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+          />
+          <circle cx="38.2" cy="38.5" r="10.8" fill="black" />
+          <circle cx="61.8" cy="38.5" r="10.8" fill="black" />
+          <circle cx="39" cy="38.5" r="5.5" fill="white" />
+          <circle cx="61" cy="38.5" r="5.5" fill="white" />
+          <circle cx="40.8" cy="36.6" r="1.9" fill="black" />
+          <circle cx="62.8" cy="36.6" r="1.9" fill="black" />
+          <path d="M45.5 46 L54.5 46 L50 53.8 Z" fill="black" />
+        </mask>
+      </defs>
+      <rect width="100" height="100" fill={fg} mask={`url(#${maskId})`} />
     </svg>
   )
 }
@@ -64,38 +96,46 @@ export const OpenLBMark = BrandMark
 interface NavItemDef {
   key: string
   label: string
-  icon: React.ReactNode
-  count?: number
+  shortLabel: string
   visible: boolean
 }
 
-interface NavGroupDef {
-  title: string
-  items: NavItemDef[]
-}
-
-const ROUTE_TITLES: Record<string, string> = {
-  '/monitor': '流量与端口监控',
-  '/load-balancers': '负载均衡实例',
-  '/listeners': '监听管理',
-  '/pools': '后端服务器组',
-  '/certificates': 'SSL 证书管理',
-  '/credentials': 'SSH 凭据库',
-  '/audits': '操作审计日志',
-  '/system': '账号与权限'
-}
-
 export const Layout: React.FC = () => {
+  const { message } = AntdApp.useApp()
   const { user, logout, hasAnyPerm } = useAuth()
   const { allClusters } = useCluster()
-  const { isDark, toggleTheme } = useThemeMode()
+  const { isDark, toggleTheme, siderTone, toggleSiderTone } = useThemeMode()
   const [collapsed, setCollapsed] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
   const [searchListeners, setSearchListeners] = useState<ListenerRouteItem[]>([])
   const [searchPools, setSearchPools] = useState<UpstreamPoolItem[]>([])
+  const [pwdOpen, setPwdOpen] = useState(false)
+  const [pwdSaving, setPwdSaving] = useState(false)
+  const [pwdForm] = Form.useForm()
   const location = useLocation()
   const navigate = useNavigate()
+
+  const handleSelfPwdChange = async (values: {
+    current_password: string
+    new_password: string
+    confirm_password: string
+  }) => {
+    setPwdSaving(true)
+    try {
+      await api.post('/auth/me/password', {
+        old_password: values.current_password,
+        new_password: values.new_password
+      })
+      message.success('密码已修改，请使用新密码重新登录')
+      setPwdOpen(false)
+      pwdForm.resetFields()
+      logout()
+      navigate('/login')
+    } finally {
+      setPwdSaving(false)
+    }
+  }
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -112,19 +152,13 @@ export const Layout: React.FC = () => {
   useEffect(() => {
     if (!searchOpen) return
     Promise.all([
-      api.get<ListenerRouteItem[]>('/routing/listeners').catch(() => ({ data: [] })),
-      api.get<UpstreamPoolItem[]>('/routing/pools').catch(() => ({ data: [] }))
+      api.get<ListenerRouteItem[]>('/routing/listeners', { _silentError: true } as any).catch(() => ({ data: [] })),
+      api.get<UpstreamPoolItem[]>('/routing/pools', { _silentError: true } as any).catch(() => ({ data: [] }))
     ]).then(([lRes, pRes]) => {
       setSearchListeners(lRes.data || [])
       setSearchPools(pRes.data || [])
     })
   }, [searchOpen])
-
-  const totalNodes = allClusters.reduce((acc, c) => acc + c.node_count, 0)
-  const onlineNodes = allClusters.reduce((acc, c) => acc + c.online_node_count, 0)
-  const offlineNodes = totalNodes - onlineNodes
-  const totalListeners = allClusters.reduce((acc, c) => acc + c.listener_count, 0)
-  const totalPools = allClusters.reduce((acc, c) => acc + c.pool_count, 0)
 
   const selectedKey = (() => {
     if (
@@ -137,6 +171,7 @@ export const Layout: React.FC = () => {
     if (location.pathname.startsWith('/load-balancers')) return '/load-balancers'
     if (location.pathname.startsWith('/listeners')) return '/listeners'
     if (location.pathname.startsWith('/pools')) return '/pools'
+    if (location.pathname.startsWith('/acls')) return '/acls'
     if (location.pathname.startsWith('/certificates')) return '/certificates'
     if (location.pathname.startsWith('/credentials')) return '/credentials'
     if (location.pathname.startsWith('/audits')) return '/audits'
@@ -144,109 +179,66 @@ export const Layout: React.FC = () => {
     return '/monitor'
   })()
 
-  const navGroups: NavGroupDef[] = useMemo(
+  const navItems: NavItemDef[] = useMemo(
     () =>
       [
         {
-          title: '观测与总览',
-          items: [
-            {
-              key: '/monitor',
-              label: '流量与端口监控',
-              icon: <IconActivity size={16} />,
-              visible: hasAnyPerm('monitor:view', 'lb:view')
-            }
-          ]
+          key: '/monitor',
+          label: '流量与端口监控',
+          shortLabel: '监控',
+          visible: hasAnyPerm('monitor:view', 'lb:view')
         },
         {
-          title: '实例与转发',
-          items: [
-            {
-              key: '/load-balancers',
-              label: '负载均衡实例',
-              icon: <IconServerStack size={16} />,
-              count: allClusters.length,
-              visible: hasAnyPerm('lb:view')
-            },
-            {
-              key: '/listeners',
-              label: '监听管理',
-              icon: <IconRouteSwitch size={16} />,
-              count: totalListeners,
-              visible: hasAnyPerm('listener:view', 'lb:view')
-            },
-            {
-              key: '/pools',
-              label: '后端服务器组',
-              icon: <IconPoolNodes size={16} />,
-              count: totalPools,
-              visible: hasAnyPerm('pool:view', 'lb:view')
-            }
-          ]
+          key: '/load-balancers',
+          label: '实例',
+          shortLabel: '实例',
+          visible: hasAnyPerm('lb:view', 'monitor:view')
         },
         {
-          title: '安全与治理',
-          items: [
-            {
-              key: '/certificates',
-              label: 'SSL 证书管理',
-              icon: <IconShieldCheck size={16} />,
-              visible: hasAnyPerm('cert:view', 'cert:manage')
-            },
-            {
-              key: '/credentials',
-              label: 'SSH 凭据库',
-              icon: <IconKeyRound size={16} />,
-              visible: hasAnyPerm('cred:manage')
-            },
-            {
-              key: '/audits',
-              label: '操作审计日志',
-              icon: <IconAuditDoc size={16} />,
-              visible: hasAnyPerm('audit:view')
-            },
-            {
-              key: '/system',
-              label: '账号与权限',
-              icon: <IconUsersCog size={16} />,
-              visible: hasAnyPerm('iam:manage', 'notify:manage')
-            }
-          ]
+          key: '/listeners',
+          label: '监听',
+          shortLabel: '监听',
+          visible: hasAnyPerm('listener:view', 'lb:view')
+        },
+        {
+          key: '/pools',
+          label: '服务器组',
+          shortLabel: '服务组',
+          visible: hasAnyPerm('pool:view', 'lb:view')
+        },
+        {
+          key: '/acls',
+          label: '访问控制',
+          shortLabel: 'ACL',
+          visible: hasAnyPerm('acl:view', 'listener:view')
+        },
+        {
+          key: '/certificates',
+          label: '证书管理',
+          shortLabel: '证书',
+          visible: hasAnyPerm('cert:view', 'cert:manage')
+        },
+        {
+          key: '/credentials',
+          label: 'SSH 凭据',
+          shortLabel: '凭据',
+          visible: hasAnyPerm('cred:manage')
+        },
+        {
+          key: '/audits',
+          label: '操作审计',
+          shortLabel: '审计',
+          visible: hasAnyPerm('audit:view')
+        },
+        {
+          key: '/system',
+          label: '账号与权限',
+          shortLabel: '权限',
+          visible: hasAnyPerm('iam:manage', 'notify:manage')
         }
-      ]
-        .map((g) => ({ ...g, items: g.items.filter((i) => i.visible) }))
-        .filter((g) => g.items.length > 0),
-    [hasAnyPerm, allClusters.length, totalListeners, totalPools]
+      ].filter((it) => it.visible),
+    [hasAnyPerm]
   )
-
-  const userMenu: MenuProps['items'] = [
-    {
-      key: 'role_info',
-      disabled: true,
-      label: <div className="text-[12px] pc-text-muted">{user?.role_name || '未分配角色'}</div>
-    },
-    { type: 'divider' },
-    {
-      key: 'metrics',
-      icon: <LineChartOutlined />,
-      label: (
-        <a href="/api/metrics/prometheus" target="_blank" rel="noreferrer">
-          Prometheus 指标
-        </a>
-      )
-    },
-    { type: 'divider' },
-    {
-      key: 'logout',
-      icon: <LogoutOutlined />,
-      label: '退出登录',
-      danger: true,
-      onClick: () => {
-        logout()
-        navigate('/login')
-      }
-    }
-  ]
 
   const clusterMap = useMemo(
     () => Object.fromEntries(allClusters.map((c) => [c.id, c])),
@@ -255,404 +247,332 @@ export const Layout: React.FC = () => {
 
   const searchResults = useMemo(() => {
     const kw = searchTerm.trim().toLowerCase()
-    const matchedClusters = allClusters.filter((c) => {
-      if (!kw) return true
-      return (
+    if (!kw) return []
+    const items: { key: string; title: string; sub: string; path: string }[] = []
+    allClusters.forEach((c) => {
+      if (
         c.name.toLowerCase().includes(kw) ||
-        (c.vip_address || '').toLowerCase().includes(kw) ||
-        (c.environment || '').toLowerCase().includes(kw) ||
-        (c.detected_engine_version || '').toLowerCase().includes(kw) ||
-        c.engine.toLowerCase().includes(kw) ||
-        c.nodes.some((n) => n.address.includes(kw) || n.name.toLowerCase().includes(kw))
-      )
+        (c.vip_address || '').includes(kw) ||
+        c.nodes.some((n) => n.address.includes(kw))
+      ) {
+        items.push({
+          key: `cl-${c.id}`,
+          title: `实例：${c.name}`,
+          sub: `${c.engine.toUpperCase()} · ${c.vip_address || '-'}`,
+          path: `/load-balancers/${c.id}`
+        })
+      }
     })
+    searchListeners.forEach((l) => {
+      const cl = clusterMap[l.cluster_id]
+      const host = resolveDisplayEndpointHost(l.bind_address, cl?.vip_address, cl?.nodes[0]?.address)
+      if (
+        l.name.toLowerCase().includes(kw) ||
+        String(l.bind_port).includes(kw) ||
+        host.includes(kw) ||
+        (l.domains || '').toLowerCase().includes(kw)
+      ) {
+        items.push({
+          key: `lsn-${l.id}`,
+          title: `监听：${l.name} (${l.protocol.toUpperCase()} :${l.bind_port})`,
+          sub: `${cl?.name || '-'} · ${host}:${l.bind_port}`,
+          path: `/listeners?q=${encodeURIComponent(l.name)}`
+        })
+      }
+    })
+    searchPools.forEach((p) => {
+      const cl = clusterMap[p.cluster_id]
+      if (
+        p.name.toLowerCase().includes(kw) ||
+        p.servers.some((s) => `${s.address}:${s.port}`.includes(kw))
+      ) {
+        items.push({
+          key: `pl-${p.id}`,
+          title: `服务器组：${p.name}`,
+          sub: `${cl?.name || '-'} · ${p.servers.length} 台后端服务器`,
+          path: `/pools?q=${encodeURIComponent(p.name)}`
+        })
+      }
+    })
+    return items.slice(0, 12)
+  }, [searchTerm, allClusters, searchListeners, searchPools, clusterMap])
 
-    const matchedListeners = searchListeners
-      .filter((lr) => {
-        if (!kw) return false
-        const cl = clusterMap[lr.cluster_id]
-        const host = resolveDisplayEndpointHost(
-          lr.bind_address,
-          cl?.keepalived_enabled ? cl.vip_address : undefined,
-          cl?.nodes[0]?.address
-        )
-        return (
-          lr.name.toLowerCase().includes(kw) ||
-          String(lr.bind_port).includes(kw) ||
-          host.toLowerCase().includes(kw) ||
-          (lr.domains || '').toLowerCase().includes(kw) ||
-          lr.protocol.toLowerCase().includes(kw)
-        )
-      })
-      .slice(0, 8)
+  const displayName = (user?.display_name || user?.username || 'admin').trim()
+  const avatarChar = displayName.slice(0, 1).toUpperCase()
 
-    const matchedPools = searchPools
-      .filter((p) => {
-        if (!kw) return false
-        return (
-          p.name.toLowerCase().includes(kw) ||
-          p.servers.some(
-            (s) =>
-              s.name.toLowerCase().includes(kw) ||
-              `${s.address}:${s.port}`.toLowerCase().includes(kw)
-          )
-        )
-      })
-      .slice(0, 8)
+  const userMenu: MenuProps['items'] = [
+    {
+      key: 'profile',
+      disabled: true,
+      label: (
+        <div className="py-0.5">
+          <div className="text-[12px] font-medium" style={{ color: 'var(--pc-text-strong)' }}>
+            {displayName}
+          </div>
+          <div className="text-[11px]" style={{ color: 'var(--pc-text-muted)' }}>
+            {user?.role_name || user?.role || '管理员'}
+          </div>
+        </div>
+      )
+    },
+    { type: 'divider' },
+    ...(!isDark
+      ? [
+          {
+            key: 'sider-tone',
+            icon: <PanelLeft size={13} strokeWidth={1.75} />,
+            label: `侧边栏风格：${siderTone === 'dark' ? '深色' : '浅灰'}`,
+            onClick: toggleSiderTone
+          }
+        ]
+      : []),
+    {
+      key: 'theme-mode',
+      icon: isDark ? <Sun size={13} strokeWidth={1.75} /> : <Moon size={13} strokeWidth={1.75} />,
+      label: `界面主题：${isDark ? '深色' : '浅色'}`,
+      onClick: toggleTheme
+    },
+    {
+      key: 'change-pwd',
+      icon: <KeyOutlined />,
+      label: '修改登录密码',
+      onClick: () => {
+        pwdForm.resetFields()
+        setPwdOpen(true)
+      }
+    },
+    { type: 'divider' },
+    {
+      key: 'logout',
+      danger: true,
+      icon: <LogoutOutlined />,
+      label: '退出登录',
+      onClick: () => {
+        logout()
+        navigate('/login')
+      }
+    }
+  ]
 
-    return { matchedClusters, matchedListeners, matchedPools }
-  }, [allClusters, searchListeners, searchPools, searchTerm, clusterMap])
-
-  const currentSectionTitle = ROUTE_TITLES[selectedKey] || 'LB WEB'
-  const detailCluster = useMemo(() => {
-    const m = location.pathname.match(/^\/load-balancers\/(\d+)/)
-    if (!m) return null
-    const cid = Number(m[1])
-    return allClusters.find((c) => c.id === cid) || null
-  }, [location.pathname, allClusters])
+  const topbarInverted = isDark || siderTone === 'dark'
 
   return (
-    <AntLayout className="pc-shell">
-      <Sider
-        width={208}
-        collapsedWidth={60}
-        collapsed={collapsed}
-        theme="dark"
-        className="cloud-sider"
-        style={{ position: 'sticky', top: 0, height: '100vh', overflow: 'hidden' }}
-      >
-        <div className="flex h-full flex-col">
-          {/* Brand Header */}
-          <div
-            className={`flex h-[48px] shrink-0 items-center ${
-              collapsed ? 'justify-center px-0' : 'gap-2.5 px-4'
-            }`}
-            style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}
-          >
+    <div className="flex min-h-screen flex-col">
+      {/* Slim 46px Console Top Bar */}
+      <header className="xc-topbar">
+        <div
+          className="flex cursor-pointer items-center gap-2.5"
+          onClick={() => navigate(getDefaultRouteForPerms(hasAnyPerm))}
+        >
+          <BrandMark size={22} inverted={topbarInverted} />
+          <span className="text-[14px] font-semibold tracking-tight">
+            LB WEB 负载均衡控制台
+          </span>
+        </div>
+
+        <div className="xc-topbar-tools">
+          <Tooltip title="后台自动巡检运行中，每 15 秒同步节点状态与端口监控">
             <button
               type="button"
               onClick={() => navigate('/monitor')}
-              className="flex cursor-pointer items-center gap-2.5 border-0 bg-transparent p-0 text-left outline-none"
+              className="xc-topbar-status hidden sm:inline-flex"
             >
-              <BrandMark size={22} inverted />
-              {!collapsed && (
-                <span className="text-[15px] font-bold tracking-[0.03em] text-white">LB WEB</span>
-              )}
+              <span className="xc-topbar-dot" />
+              <span className="mono-num">巡检 15s</span>
             </button>
-          </div>
+          </Tooltip>
 
-          {/* Grouped Nav */}
-          <div className="flex-1 overflow-y-auto py-2">
-            {navGroups.map((group) => (
-              <div key={group.title} className="mb-1">
-                {!collapsed && <div className="cloud-nav-group-title">{group.title}</div>}
-                {group.items.map((item) => {
-                  const isActive = selectedKey === item.key
-                  const btn = (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => navigate(item.key)}
-                      className={`cloud-nav-item ${isActive ? 'active' : ''} ${
-                        collapsed ? 'collapsed' : ''
-                      }`}
-                    >
-                      <span className="inline-flex shrink-0">{item.icon}</span>
-                      {!collapsed && (
-                        <>
-                          <span className="truncate">{item.label}</span>
-                          {item.count !== undefined && (
-                            <span className="pc-nav-count mono-num">{item.count}</span>
-                          )}
-                        </>
-                      )}
-                    </button>
-                  )
-                  return collapsed ? (
-                    <Tooltip key={item.key} title={item.label} placement="right">
-                      {btn}
-                    </Tooltip>
-                  ) : (
-                    btn
-                  )
-                })}
-              </div>
-            ))}
-          </div>
-        </div>
-      </Sider>
-
-      <AntLayout style={{ background: 'transparent', minWidth: 0 }}>
-        {/* Clean 54px Precision Topbar */}
-        <Header className="cloud-topbar">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <Tooltip title="快捷检索资源 (Ctrl + K)">
             <button
               type="button"
-              className="pc-icon-btn shrink-0"
-              onClick={() => setCollapsed(!collapsed)}
-              title={collapsed ? '展开菜单' : '收起菜单'}
-            >
-              <IconSidebarToggle size={16} />
-            </button>
-
-            <div className="flex min-w-0 items-center gap-2 whitespace-nowrap text-[13px]">
-              <span className="pc-text-faint">LB WEB</span>
-              <span className="pc-text-faint">/</span>
-              {detailCluster ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/load-balancers')}
-                    className="cursor-pointer border-0 bg-transparent p-0 pc-text-muted hover:underline"
-                  >
-                    负载均衡实例
-                  </button>
-                  <span className="pc-text-faint">/</span>
-                  <span className="truncate font-semibold pc-text">{detailCluster.name}</span>
-                </>
-              ) : (
-                <span className="truncate font-semibold pc-text">{currentSectionTitle}</span>
-              )}
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
+              aria-label="快捷检索资源"
               onClick={() => {
                 setSearchTerm('')
                 setSearchOpen(true)
               }}
-              className="pc-search-trigger hidden md:inline-flex"
+              className="xc-topbar-icon-btn"
             >
-              <span className="inline-flex items-center gap-2">
-                <IconSearchLens size={13} />
-                <span>快速检索</span>
-              </span>
-              <kbd className="pc-kbd mono-num">Ctrl K</kbd>
+              <Search size={15} strokeWidth={1.75} />
             </button>
+          </Tooltip>
 
-            <button
-              type="button"
-              onClick={() => navigate('/load-balancers')}
-              className="pc-topbar-pill hidden sm:inline-flex"
-            >
-              <span
-                className={`alb-dot ${
-                  offlineNodes > 0
-                    ? 'alb-dot-red'
-                    : totalNodes > 0
-                    ? 'alb-dot-green'
-                    : 'alb-dot-gray'
-                }`}
-              />
-              <span className="mono-num font-medium">
-                {totalNodes > 0 ? `${onlineNodes}/${totalNodes} 在线` : '无节点'}
-              </span>
-            </button>
-
-            <Tooltip title={isDark ? '切换浅色模式' : '切换暗黑模式'}>
-              <button type="button" className="pc-icon-btn" onClick={toggleTheme}>
-                {isDark ? <IconSun size={16} /> : <IconMoon size={15} />}
+          {!isDark && (
+            <Tooltip title={`切换侧边栏风格（当前：${siderTone === 'dark' ? '深色' : '浅灰'}）`}>
+              <button
+                type="button"
+                aria-label="切换侧边栏风格"
+                onClick={toggleSiderTone}
+                className="xc-topbar-icon-btn"
+              >
+                <PanelLeft size={15} strokeWidth={1.75} />
               </button>
             </Tooltip>
+          )}
 
-            <Dropdown menu={{ items: userMenu }} placement="bottomRight" trigger={['click']}>
-              <button type="button" className="pc-topbar-pill">
-                <span className="font-medium pc-text">
-                  {user?.display_name || user?.username || 'admin'}
-                </span>
-                <DownOutlined style={{ fontSize: 10 }} className="pc-text-faint" />
-              </button>
-            </Dropdown>
-          </div>
-        </Header>
+          <Tooltip title={isDark ? '切换为浅色主题' : '切换为深色主题'}>
+            <button
+              type="button"
+              aria-label="切换界面主题"
+              onClick={toggleTheme}
+              className="xc-topbar-icon-btn"
+            >
+              {isDark ? <Sun size={15} strokeWidth={1.75} /> : <Moon size={15} strokeWidth={1.75} />}
+            </button>
+          </Tooltip>
 
-        <Content
-          style={{
-            padding: '18px 22px 28px',
-            minHeight: 'calc(100vh - 48px)',
-            overflowX: 'hidden',
-            background: 'transparent'
-          }}
+          <span className="xc-topbar-sep" />
+
+          <Dropdown menu={{ items: userMenu }} trigger={['click']} placement="bottomRight">
+            <button type="button" className="xc-topbar-user">
+              <span className="xc-topbar-avatar">{avatarChar}</span>
+              <span className="max-w-[96px] truncate">{displayName}</span>
+              <ChevronDown size={13} strokeWidth={1.8} style={{ opacity: 0.7 }} />
+            </button>
+          </Dropdown>
+        </div>
+      </header>
+
+      {/* Main Split: Collapsible Product Sider + Pure White Flat Canvas */}
+      <div className="flex flex-1">
+        <aside
+          className="xc-sider-shell flex flex-col transition-all duration-150"
+          style={{ width: collapsed ? 54 : 196, flexShrink: 0 }}
         >
-          <Outlet />
-        </Content>
-      </AntLayout>
+          <div className="xc-sider-prod-hdr">
+            {collapsed ? 'LB' : '负载均衡 LB WEB'}
+          </div>
 
-      {/* Global Search Modal */}
+          <nav className="flex-1 overflow-y-auto py-1.5">
+            {navItems.map((it) => {
+              const active = selectedKey === it.key
+              return (
+                <button
+                  key={it.key}
+                  type="button"
+                  onClick={() => navigate(it.key)}
+                  className={`xc-nav-item ${active ? 'active' : ''}`}
+                  style={collapsed ? { padding: '0 8px', justifyContent: 'center' } : undefined}
+                  title={collapsed ? it.label : undefined}
+                >
+                  <span>{collapsed ? it.shortLabel : it.label}</span>
+                </button>
+              )
+            })}
+          </nav>
+
+          {/* Signature Alibaba XConsole Trapezoid Collapse Ear */}
+          <button
+            type="button"
+            className="xc-collapse-ear"
+            onClick={() => setCollapsed((v) => !v)}
+            title={collapsed ? '展开导航' : '收起导航'}
+          >
+            <span style={{ fontSize: 12, lineHeight: 1 }}>{collapsed ? '›' : '‹'}</span>
+          </button>
+        </aside>
+
+        <main className="xc-main-canvas flex-1 min-w-0">
+          <Outlet />
+        </main>
+      </div>
+
+      {/* Keyboard Global Quick Jump Modal (Ctrl+K) */}
       <Modal
-        title="全站检索"
-        width={560}
+        title="快速检索资源"
         open={searchOpen}
         onCancel={() => setSearchOpen(false)}
         footer={null}
+        width={520}
       >
         <div className="space-y-3 pt-1">
           <Input
             autoFocus
-            size="large"
-            prefix={<IconSearchLens size={14} className="pc-text-muted" />}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             allowClear
           />
-
-          <div className="max-h-[380px] space-y-2.5 overflow-y-auto">
-            {searchResults.matchedClusters.length === 0 &&
-            searchResults.matchedListeners.length === 0 &&
-            searchResults.matchedPools.length === 0 ? (
-              <div
-                className="rounded-[10px] border py-10 text-center text-[12.5px] pc-text-muted"
-                style={{ borderColor: 'var(--pc-border)' }}
-              >
-                无匹配结果
-              </div>
-            ) : (
-              <>
-                {searchResults.matchedClusters.length > 0 && (
-                  <div
-                    className="overflow-hidden rounded-[10px] border"
-                    style={{ borderColor: 'var(--pc-border)' }}
-                  >
-                    <div
-                      className="px-3.5 py-2 text-[11.5px] font-semibold pc-text-muted"
-                      style={{
-                        background: 'var(--pc-surface-subtle)',
-                        borderBottom: '1px solid var(--pc-border-subtle)'
-                      }}
-                    >
-                      负载均衡实例 ({searchResults.matchedClusters.length})
-                    </div>
-                    <div>
-                      {searchResults.matchedClusters.map((cl) => (
-                        <button
-                          key={cl.id}
-                          type="button"
-                          onClick={() => {
-                            setSearchOpen(false)
-                            navigate(`/load-balancers/${cl.id}?tab=listeners`)
-                          }}
-                          className="pc-search-item flex w-full cursor-pointer items-center justify-between border-0 px-3.5 py-2.5 text-left"
-                        >
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-semibold pc-text-brand">{cl.name}</span>
-                              <SoftTag
-                                tone={cl.engine === 'nginx' ? 'green' : 'blue'}
-                                className="mono-num"
-                              >
-                                {cl.detected_engine_version ||
-                                  (cl.engine === 'haproxy' ? 'HAProxy' : 'Nginx')}
-                              </SoftTag>
-                            </div>
-                            <div className="mono-num mt-0.5 text-[11.5px] pc-text-muted">
-                              {cl.vip_address || '节点直连'} · {cl.listener_count} 监听 ·{' '}
-                              {cl.pool_count} 后端组
-                            </div>
-                          </div>
-                          <span className="mono-num text-[12px] pc-text-sec">
-                            {cl.online_node_count}/{cl.node_count} 在线
-                          </span>
-                        </button>
-                      ))}
-                    </div>
+          {searchResults.length > 0 ? (
+            <div style={{ border: '1px solid var(--pc-border)' }}>
+              {searchResults.map((r) => (
+                <div
+                  key={r.key}
+                  onClick={() => {
+                    setSearchOpen(false)
+                    navigate(r.path)
+                  }}
+                  className="cursor-pointer px-3 py-2 transition-colors hover:bg-[var(--xc-row-hover)]"
+                  style={{ borderBottom: '1px solid var(--pc-border-subtle)' }}
+                >
+                  <div className="text-[12px]" style={{ color: 'var(--pc-brand)' }}>
+                    {r.title}
                   </div>
-                )}
-
-                {searchResults.matchedListeners.length > 0 && (
-                  <div
-                    className="overflow-hidden rounded-[10px] border"
-                    style={{ borderColor: 'var(--pc-border)' }}
-                  >
-                    <div
-                      className="px-3.5 py-2 text-[11.5px] font-semibold pc-text-muted"
-                      style={{
-                        background: 'var(--pc-surface-subtle)',
-                        borderBottom: '1px solid var(--pc-border-subtle)'
-                      }}
-                    >
-                      监听端口 ({searchResults.matchedListeners.length})
-                    </div>
-                    <div>
-                      {searchResults.matchedListeners.map((lr) => {
-                        const cl = clusterMap[lr.cluster_id]
-                        const host = resolveDisplayEndpointHost(
-                          lr.bind_address,
-                          cl?.keepalived_enabled ? cl.vip_address : undefined,
-                          cl?.nodes[0]?.address
-                        )
-                        return (
-                          <button
-                            key={lr.id}
-                            type="button"
-                            onClick={() => {
-                              setSearchOpen(false)
-                              navigate(`/load-balancers/${lr.cluster_id}?tab=listeners`)
-                            }}
-                            className="pc-search-item flex w-full cursor-pointer items-center justify-between border-0 px-3.5 py-2.5 text-left"
-                          >
-                            <div className="flex items-center gap-2">
-                              <ProtocolTag protocol={lr.protocol} />
-                              <span className="mono-num font-bold pc-text">:{lr.bind_port}</span>
-                              <span className="font-medium pc-text">{lr.name}</span>
-                              <span className="mono-num text-[11.5px] pc-text-muted">{host}</span>
-                            </div>
-                            <span className="text-[12px] pc-text-brand">{cl?.name || '-'}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
+                  <div className="mono-num text-[11.5px]" style={{ color: 'var(--pc-text-muted)' }}>
+                    {r.sub}
                   </div>
-                )}
-
-                {searchResults.matchedPools.length > 0 && (
-                  <div
-                    className="overflow-hidden rounded-[10px] border"
-                    style={{ borderColor: 'var(--pc-border)' }}
-                  >
-                    <div
-                      className="px-3.5 py-2 text-[11.5px] font-semibold pc-text-muted"
-                      style={{
-                        background: 'var(--pc-surface-subtle)',
-                        borderBottom: '1px solid var(--pc-border-subtle)'
-                      }}
-                    >
-                      后端服务器组 ({searchResults.matchedPools.length})
-                    </div>
-                    <div>
-                      {searchResults.matchedPools.map((p) => {
-                        const cl = clusterMap[p.cluster_id]
-                        const h = getPoolHealthStats(p)
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() => {
-                              setSearchOpen(false)
-                              navigate(`/load-balancers/${p.cluster_id}?tab=pools`)
-                            }}
-                            className="pc-search-item flex w-full cursor-pointer items-center justify-between border-0 px-3.5 py-2.5 text-left"
-                          >
-                            <div className="flex items-center gap-2">
-                              <ProtocolTag protocol={p.protocol} />
-                              <span className="mono-num font-semibold pc-text">{p.name}</span>
-                              <span className="mono-num text-[11.5px] pc-text-muted">
-                                {h.healthy}/{h.total}
-                              </span>
-                            </div>
-                            <span className="text-[12px] pc-text-brand">{cl?.name || '-'}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
+                </div>
+              ))}
+            </div>
+          ) : searchTerm.trim() ? (
+            <div
+              className="px-3 py-6 text-center text-[12px]"
+              style={{ color: 'var(--pc-text-muted)', border: '1px solid var(--pc-border)' }}
+            >
+              未找到匹配的实例、监听或服务器组
+            </div>
+          ) : null}
         </div>
       </Modal>
-    </AntLayout>
+
+      <Modal
+        title="修改登录密码"
+        open={pwdOpen}
+        onCancel={() => setPwdOpen(false)}
+        width={420}
+        footer={
+          <>
+            <Button type="primary" loading={pwdSaving} onClick={() => pwdForm.submit()}>
+              确认修改
+            </Button>
+            <Button onClick={() => setPwdOpen(false)}>取消</Button>
+          </>
+        }
+      >
+        <Form form={pwdForm} layout="vertical" onFinish={handleSelfPwdChange}>
+          <Form.Item
+            label="当前密码"
+            name="current_password"
+            rules={[{ required: true, message: '请输入当前密码' }]}
+          >
+            <Input.Password autoComplete="current-password" />
+          </Form.Item>
+          <Form.Item
+            label="新密码（至少 6 位）"
+            name="new_password"
+            rules={[
+              { required: true, message: '请输入新密码' },
+              { min: 6, message: '新密码长度不能少于 6 位' }
+            ]}
+          >
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+          <Form.Item
+            label="确认新密码"
+            name="confirm_password"
+            dependencies={['new_password']}
+            rules={[
+              { required: true, message: '请再次输入新密码' },
+              ({ getFieldValue }) => ({
+                validator(_, val) {
+                  if (!val || getFieldValue('new_password') === val) return Promise.resolve()
+                  return Promise.reject(new Error('两次输入的新密码不一致'))
+                }
+              })
+            ]}
+          >
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </div>
   )
 }

@@ -51,6 +51,12 @@ export const ClusterProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return Array.from(set)
   }, [allClusters])
 
+  useEffect(() => {
+    if (initialized && groupFilter !== 'all' && !groups.includes(groupFilter)) {
+      setGroupFilter('all')
+    }
+  }, [initialized, groupFilter, groups])
+
   const clusters = useMemo(() => {
     if (groupFilter === 'all') return allClusters
     return allClusters.filter((c) => (c.environment || '').trim() === groupFilter)

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Credential, LBNode, Role, User
 from app.schemas import (
+    ChangeOwnPasswordRequest,
     CredentialCreate,
     CredentialOut,
     LoginRequest,
@@ -86,6 +87,31 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 @router.get("/auth/me")
 def get_me(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return serialize_user_with_rbac(db, current_user)
+
+
+@router.post("/auth/me/password")
+def change_own_password(
+    payload: ChangeOwnPasswordRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(payload.old_password, current_user.password_hash):
+        raise HTTPException(status_code=400, detail="原密码不正确")
+    current_user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    db.refresh(current_user)
+    new_token = create_access_token(current_user)
+    write_audit(
+        db,
+        current_user.username,
+        "user.update",
+        f"user:{current_user.username}",
+        "action=change_own_password",
+        "success",
+        get_client_ip(request),
+    )
+    return {"message": "密码修改成功", "access_token": new_token, "token_type": "bearer"}
 
 
 @router.get("/auth/permissions")
@@ -228,9 +254,15 @@ def create_user(
     role_code = normalize_role_code(payload.role)
     if not db.query(Role).filter(Role.code == role_code).first():
         raise HTTPException(status_code=400, detail="所选角色不存在")
+    actor_is_super = normalize_role_code(current_user.role) == "super_admin"
+    if role_code == "super_admin" and not actor_is_super:
+        raise HTTPException(status_code=403, detail="仅超级管理员可创建超级管理员账号")
 
     scope_type = "all" if role_code == "super_admin" else (payload.scope_type or "all")
     scope_values = [] if scope_type == "all" else [str(v).strip() for v in payload.scope_values if str(v).strip()]
+    if not actor_is_super and (current_user.scope_type or "all") != "all":
+        if scope_type == "all":
+            raise HTTPException(status_code=403, detail="受限管理员不能授予全部实例范围权限")
 
     u = User(
         username=uname,
@@ -260,14 +292,19 @@ def update_user(
     if not u:
         raise HTTPException(status_code=404, detail="账号不存在")
 
-    next_role = normalize_role_code(payload.role) if payload.role is not None else normalize_role_code(u.role)
+    actor_is_super = normalize_role_code(current_user.role) == "super_admin"
+    cur_target_role = normalize_role_code(u.role)
+    next_role = normalize_role_code(payload.role) if payload.role is not None else cur_target_role
     if payload.role is not None and not db.query(Role).filter(Role.code == next_role).first():
         raise HTTPException(status_code=400, detail="所选角色不存在")
 
+    if not actor_is_super and (cur_target_role == "super_admin" or next_role == "super_admin"):
+        raise HTTPException(status_code=403, detail="仅超级管理员可管理或授予超级管理员角色")
+
     next_active = payload.is_active if payload.is_active is not None else u.is_active
-    if u.id == current_user.id and (not next_active or next_role != "super_admin"):
-        raise HTTPException(status_code=400, detail="不能禁用或降级当前登录的超级管理员账号")
-    if normalize_role_code(u.role) == "super_admin" and (not next_active or next_role != "super_admin"):
+    if u.id == current_user.id and (not next_active or next_role != cur_target_role):
+        raise HTTPException(status_code=400, detail="不能禁用或变更当前登录账号的角色")
+    if cur_target_role == "super_admin" and (not next_active or next_role != "super_admin"):
         if _count_active_super_admins(db, exclude_user_id=u.id) == 0:
             raise HTTPException(status_code=400, detail="系统至少需要保留一个启用的超级管理员账号")
 
@@ -279,9 +316,14 @@ def update_user(
         u.scope_type = "all"
         u.scope_values_json = "[]"
     else:
+        prev_scope_type = u.scope_type or "all"
         if payload.scope_type is not None:
+            if not actor_is_super and (current_user.scope_type or "all") != "all" and payload.scope_type == "all":
+                raise HTTPException(status_code=403, detail="受限管理员不能授予全部实例范围权限")
             u.scope_type = payload.scope_type
-            if payload.scope_type == "all":
+            if payload.scope_type == "all" or (
+                payload.scope_type != prev_scope_type and payload.scope_values is None
+            ):
                 u.scope_values_json = "[]"
         if payload.scope_values is not None and u.scope_type != "all":
             clean_vals = [str(v).strip() for v in payload.scope_values if str(v).strip()]
@@ -317,8 +359,11 @@ def delete_user(
         raise HTTPException(status_code=404, detail="账号不存在")
     if u.id == current_user.id:
         raise HTTPException(status_code=400, detail="不能删除当前登录账号")
-    if normalize_role_code(u.role) == "super_admin" and _count_active_super_admins(db, exclude_user_id=u.id) == 0:
-        raise HTTPException(status_code=400, detail="系统至少需要保留一个超级管理员账号")
+    if normalize_role_code(u.role) == "super_admin":
+        if normalize_role_code(current_user.role) != "super_admin":
+            raise HTTPException(status_code=403, detail="仅超级管理员可删除超级管理员账号")
+        if _count_active_super_admins(db, exclude_user_id=u.id) == 0:
+            raise HTTPException(status_code=400, detail="系统至少需要保留一个超级管理员账号")
     uname = u.username
     db.delete(u)
     db.commit()
@@ -392,6 +437,19 @@ def delete_credential(
     c = db.get(Credential, cred_id)
     if not c:
         raise HTTPException(status_code=404, detail="凭据不存在")
+    active_nodes = (
+        db.query(LBNode)
+        .filter(LBNode.credential_id == cred_id, LBNode.auth_method == "credential")
+        .order_by(LBNode.id.asc())
+        .all()
+    )
+    if active_nodes:
+        node_names = "、".join(f"{n.name}({n.address})" for n in active_nodes[:5])
+        suffix = f" 等 {len(active_nodes)} 台节点" if len(active_nodes) > 5 else ""
+        raise HTTPException(
+            status_code=409,
+            detail=f"该 SSH 凭据正被集群节点引用（{node_names}{suffix}），请先在节点管理中切换认证方式后再删除",
+        )
     db.query(LBNode).filter(LBNode.credential_id == cred_id).update({LBNode.credential_id: None}, synchronize_session=False)
     name = c.name
     db.delete(c)

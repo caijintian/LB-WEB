@@ -9,7 +9,7 @@ interface WeightStepperProps {
   onCommit: (nextWeight: number) => Promise<void> | void
 }
 
-const PRESETS = [0, 50, 100, 200]
+const PRESETS = [0, 50, 100]
 
 export const WeightStepper: React.FC<WeightStepperProps> = ({ value, disabled, onCommit }) => {
   const [draft, setDraft] = useState(String(value))
@@ -23,7 +23,7 @@ export const WeightStepper: React.FC<WeightStepperProps> = ({ value, disabled, o
   }, [value])
 
   const commit = async (raw: number) => {
-    const clamped = Math.max(0, Math.min(256, Math.round(raw)))
+    const clamped = Math.max(0, Math.min(100, Math.round(raw)))
     setSliderVal(clamped)
     setDraft(String(clamped))
     if (clamped === value) return
@@ -45,17 +45,17 @@ export const WeightStepper: React.FC<WeightStepperProps> = ({ value, disabled, o
     commit(parsed)
   }
 
-  const barPct = Math.round((Math.max(0, Math.min(256, sliderVal)) / 256) * 100)
+  const barPct = Math.round(Math.max(0, Math.min(100, sliderVal)))
 
   const content = (
     <div style={{ width: 220 }}>
       <div className="mb-1.5 flex items-center justify-between text-[12px] pc-text-muted">
         <span>权重</span>
-        <span className="mono-num font-semibold pc-text">{sliderVal} / 256</span>
+        <span className="mono-num font-semibold pc-text">{sliderVal} / 100</span>
       </div>
       <Slider
         min={0}
-        max={256}
+        max={100}
         value={sliderVal}
         disabled={disabled || busy}
         onChange={(v) => {
@@ -125,17 +125,17 @@ export const WeightStepper: React.FC<WeightStepperProps> = ({ value, disabled, o
 
 export const BackendHealthBadge: React.FC<{ server: BackendServerItem }> = ({ server }) => {
   if (server.state === 'maint') {
-    return <SkylineStatus status="maint" tone="warning" text="已摘流" />
+    return <SkylineStatus status="maint" tone="warning" text="暂停转发" />
   }
   if (server.state === 'drain') {
-    return <SkylineStatus status="drain" tone="processing" text="排空中" />
+    return <SkylineStatus status="drain" tone="processing" text="权重为 0" />
   }
   const rt = (server.runtime_status || '').toUpperCase()
   if (rt.startsWith('DOWN') || rt.startsWith('NOLB')) {
     return <SkylineStatus status="down" tone="error" text="异常" />
   }
   if (rt.startsWith('UP') || rt === 'OPEN' || rt === 'READY' || rt === 'NO CHECK') {
-    return <SkylineStatus status="online" tone="success" text="健康" />
+    return <SkylineStatus status="online" tone="success" text="正常" />
   }
   return <SkylineStatus status="unknown" tone="default" text="待探测" />
 }

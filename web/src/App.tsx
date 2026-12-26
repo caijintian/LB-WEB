@@ -5,6 +5,7 @@ import { setApiErrorNotifier } from './api/client'
 import { Layout } from './components/Layout'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { ClusterProvider } from './context/ClusterContext'
+import { AccessControlPage } from './pages/AccessControlPage'
 import { AuditLogsPage } from './pages/AuditLogsPage'
 import { CertificatesPage } from './pages/CertificatesPage'
 import { CredentialsPage } from './pages/CredentialsPage'
@@ -15,6 +16,12 @@ import { LoginPage } from './pages/LoginPage'
 import { PoolsPage } from './pages/PoolsPage'
 import { PortMonitorPage } from './pages/PortMonitorPage'
 import { SystemPage } from './pages/SystemPage'
+import { getDefaultRouteForPerms } from './utils/formatters'
+
+const DefaultLanding: React.FC = () => {
+  const { hasAnyPerm } = useAuth()
+  return <Navigate to={getDefaultRouteForPerms(hasAnyPerm)} replace />
+}
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth()
@@ -55,13 +62,14 @@ export const App: React.FC = () => {
               </ProtectedRoute>
             }
           >
-            <Route index element={<Navigate to="/monitor" replace />} />
+            <Route index element={<DefaultLanding />} />
             <Route path="monitor" element={<PortMonitorPage />} />
             <Route path="overview" element={<Navigate to="/monitor" replace />} />
             <Route path="load-balancers" element={<LoadBalancersPage />} />
             <Route path="load-balancers/:id" element={<LoadBalancerDetailPage />} />
             <Route path="listeners" element={<ListenersPage />} />
             <Route path="pools" element={<PoolsPage />} />
+            <Route path="acls" element={<AccessControlPage />} />
             <Route path="certificates" element={<CertificatesPage />} />
             <Route path="credentials" element={<CredentialsPage />} />
             <Route path="system" element={<SystemPage />} />
@@ -73,7 +81,7 @@ export const App: React.FC = () => {
             <Route path="releases" element={<Navigate to="/load-balancers" replace />} />
             <Route path="governance" element={<Navigate to="/credentials" replace />} />
           </Route>
-          <Route path="*" element={<Navigate to="/monitor" replace />} />
+          <Route path="*" element={<DefaultLanding />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

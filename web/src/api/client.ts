@@ -22,12 +22,33 @@ api.interceptors.request.use((config) => {
   return config
 })
 
+async function extractErrorMessage(error: any): Promise<string> {
+  const data = error?.response?.data
+  if (typeof Blob !== 'undefined' && data instanceof Blob) {
+    try {
+      const txt = await data.text()
+      const parsed = JSON.parse(txt)
+      if (typeof parsed?.detail === 'string' && parsed.detail.trim()) {
+        return parsed.detail.trim()
+      }
+      if (Array.isArray(parsed?.detail) && parsed.detail[0]?.msg) {
+        return String(parsed.detail[0].msg)
+      }
+    } catch {
+      // fall through
+    }
+  }
+  const detail = data?.detail
+  if (typeof detail === 'string' && detail.trim()) return detail.trim()
+  if (Array.isArray(detail) && detail[0]?.msg) return String(detail[0].msg)
+  return error?.message || '请求执行失败'
+}
+
 api.interceptors.response.use(
   (resp) => resp,
-  (error) => {
+  async (error) => {
     const status = error.response?.status
     const reqUrl = String(error.config?.url || '')
-    const method = String(error.config?.method || 'get').toLowerCase()
 
     if (status === 401 && !window.location.pathname.startsWith('/login')) {
       localStorage.removeItem(TOKEN_KEY)
@@ -36,17 +57,10 @@ api.interceptors.response.use(
     }
 
     const isLoginOrMe = reqUrl.includes('/auth/login') || reqUrl.includes('/auth/me')
-    const isMutatingOrAction =
-      method !== 'get' || reqUrl.includes('/logs') || reqUrl.includes('/download')
+    const isCanceled = error?.code === 'ERR_CANCELED'
 
-    if (!isLoginOrMe && isMutatingOrAction && notifyError) {
-      const detail = error.response?.data?.detail
-      const msg =
-        typeof detail === 'string' && detail.trim()
-          ? detail.trim()
-          : Array.isArray(detail) && detail[0]?.msg
-          ? String(detail[0].msg)
-          : error.message || '请求执行失败'
+    if (!isLoginOrMe && !isCanceled && !error.config?._silentError && notifyError) {
+      const msg = await extractErrorMessage(error)
       notifyError(msg)
     }
 

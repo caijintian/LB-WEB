@@ -112,3 +112,11 @@ export const IconSearchLens: React.FC<IconProps> = ({ size = 14, className }) =>
     <line x1="20" y1="20" x2="16.2" y2="16.2" />
   </svg>
 )
+
+export const IconLockFilter: React.FC<IconProps> = ({ size = 16, className }) => (
+  <svg {...baseProps(size, className)}>
+    <rect x="4" y="11" width="16" height="10" rx="2" />
+    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    <circle cx="12" cy="16" r="1.2" />
+  </svg>
+)

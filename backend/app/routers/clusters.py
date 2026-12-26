@@ -1,6 +1,7 @@
 """Cluster, LB node onboarding, live probe, Keepalived VIP view, topology tree, and remote log tailing routes."""
 
 from concurrent.futures import ThreadPoolExecutor
+import json
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal, get_db
 from app.models import (
+    AlertRule,
     BackendServer,
     ConfigSnapshot,
     Credential,
@@ -22,6 +24,8 @@ from app.security import (
     check_cluster_scope,
     get_allowed_cluster_ids,
     get_client_ip,
+    normalize_role_code,
+    parse_json_list,
     require_permissions,
 )
 from app.services.audit_service import write_audit
@@ -29,6 +33,7 @@ from app.services.crypto_service import crypto_service
 from app.services.renderer_service import render_keepalived_config
 from app.services.ssh_service import (
     format_clean_engine_version,
+    hot_apply_cluster_config,
     probe_node,
     reconcile_cluster_ha_state,
     sync_discovered_routing,
@@ -96,6 +101,16 @@ def _serialize_cluster(c: LBCluster) -> dict:
         ),
         "",
     )
+    vip_addresses = []
+    try:
+        raw_vips = json.loads(getattr(c, "vip_addresses_json", "[]") or "[]")
+        if isinstance(raw_vips, list):
+            vip_addresses = [str(v).strip() for v in raw_vips if str(v).strip()]
+    except Exception:
+        vip_addresses = []
+    if not vip_addresses and c.keepalived_enabled and c.vip_address:
+        vip_addresses = [f"{c.vip_address}/{c.vip_cidr}"]
+
     return {
         "id": c.id,
         "name": c.name,
@@ -106,6 +121,7 @@ def _serialize_cluster(c: LBCluster) -> dict:
         "keepalived_enabled": c.keepalived_enabled,
         "vip_address": c.vip_address,
         "vip_cidr": c.vip_cidr,
+        "vip_addresses": vip_addresses,
         "vrrp_router_id": c.vrrp_router_id,
         "vrrp_interface": c.vrrp_interface,
         "vip_holder_node": vip_node,
@@ -140,6 +156,59 @@ def list_clusters(
     return [_serialize_cluster(c) for c in clusters]
 
 
+def _normalize_cluster_vips(
+    raw_vip_addresses: Optional[list],
+    vip_address: str,
+    vip_cidr: int,
+) -> tuple[str, int, str]:
+    """Normalize single/multi VIP inputs into consistent (primary_ip, primary_cidr, vip_addresses_json)."""
+    import ipaddress
+    import re
+
+    entries: list[tuple[str, int]] = []
+    seen_ips: set[str] = set()
+
+    def _add_token(tok: str, fallback_cidr: int) -> None:
+        t = (tok or "").strip()
+        if not t:
+            return
+        if "/" in t:
+            ip_part, cidr_part = t.split("/", 1)
+            ip_part = ip_part.strip()
+            try:
+                ip_obj = ipaddress.ip_address(ip_part)
+                c_val = int(cidr_part.strip())
+                if not (8 <= c_val <= (128 if ip_obj.version == 6 else 32)):
+                    raise ValueError()
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=f"无效的 VIP 地址或掩码格式：{t}") from exc
+        else:
+            try:
+                ip_obj = ipaddress.ip_address(t)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=f"无效的 VIP 地址格式：{t}") from exc
+            c_val = fallback_cidr
+        ip_str = str(ip_obj)
+        if ip_str not in seen_ips:
+            seen_ips.add(ip_str)
+            entries.append((ip_str, c_val))
+
+    if raw_vip_addresses is not None:
+        for item in raw_vip_addresses:
+            for sub in re.split(r"[\s,;，；]+", str(item or "")):
+                if sub.strip():
+                    _add_token(sub, vip_cidr or 24)
+    elif (vip_address or "").strip():
+        _add_token(vip_address, vip_cidr or 24)
+
+    if not entries:
+        return "", int(vip_cidr or 24), "[]"
+
+    primary_ip, primary_cidr = entries[0]
+    formatted = [f"{ip}/{c}" for ip, c in entries]
+    return primary_ip, primary_cidr, json.dumps(formatted)
+
+
 @router.post("", status_code=201)
 def create_cluster(
     payload: ClusterCreate,
@@ -149,23 +218,44 @@ def create_cluster(
 ):
     name = payload.name.strip()
     if db.query(LBCluster).filter(LBCluster.name == name).first():
-        raise HTTPException(status_code=409, detail="Cluster name already exists")
+        raise HTTPException(status_code=409, detail=f"实例名称已存在：{name}")
+    env_clean = payload.environment.strip()
+    if normalize_role_code(current_user.role) != "super_admin" and (current_user.scope_type or "all") == "groups":
+        allowed_groups = {str(v).strip() for v in parse_json_list(current_user.scope_values_json) if str(v).strip()}
+        if env_clean not in allowed_groups:
+            raise HTTPException(status_code=403, detail=f"当前账号无权在分组「{env_clean or '默认'}」下创建实例")
+    vrrp_if = payload.vrrp_interface.strip() or "eth0"
+    if any(ch in vrrp_if for ch in (" ", ";", "{", "}", "\n", "\r", "'", '"')):
+        raise HTTPException(status_code=400, detail=f"无效的 VRRP 网卡名：{vrrp_if}")
+    p_ip, p_cidr, vips_json = _normalize_cluster_vips(
+        payload.vip_addresses, payload.vip_address, payload.vip_cidr
+    )
+    if payload.keepalived_enabled and not p_ip:
+        raise HTTPException(status_code=400, detail="开启 Keepalived 高可用时必须填写至少一个有效的 VIP 地址")
     cl = LBCluster(
         name=name,
         engine=payload.engine,
-        environment=payload.environment.strip(),
+        environment=env_clean,
         description=payload.description.strip(),
         keepalived_enabled=payload.keepalived_enabled,
-        vip_address=payload.vip_address.strip(),
-        vip_cidr=payload.vip_cidr,
+        vip_address=p_ip,
+        vip_cidr=p_cidr,
+        vip_addresses_json=vips_json,
         vrrp_router_id=payload.vrrp_router_id,
-        vrrp_interface=payload.vrrp_interface.strip() or "eth0",
+        vrrp_interface=vrrp_if,
         vrrp_auth_pass_enc=crypto_service.encrypt(payload.vrrp_auth_pass) if payload.vrrp_auth_pass else None,
         global_custom_snippet=payload.global_custom_snippet,
     )
     db.add(cl)
     db.commit()
     db.refresh(cl)
+    # Auto-grant creator access if they are instance-scoped so they are not locked out of their newly created cluster
+    if normalize_role_code(current_user.role) != "super_admin" and (current_user.scope_type or "all") == "instances":
+        cur_vals = [str(v).strip() for v in parse_json_list(current_user.scope_values_json) if str(v).strip()]
+        if str(cl.id) not in cur_vals:
+            cur_vals.append(str(cl.id))
+            current_user.scope_values_json = json.dumps(cur_vals, ensure_ascii=False)
+            db.commit()
     write_audit(db, current_user.username, "cluster.create", f"cluster:{cl.name}", f"engine={cl.engine}", "success", get_client_ip(request))
     return _serialize_cluster(cl)
 
@@ -182,6 +272,30 @@ def update_cluster(
     cl = db.get(LBCluster, cluster_id)
     if not cl:
         raise HTTPException(status_code=404, detail="Cluster not found")
+    if payload.name is not None:
+        new_name = payload.name.strip()
+        if not new_name:
+            raise HTTPException(status_code=400, detail="实例名称不能为空")
+        if (
+            new_name != cl.name
+            and db.query(LBCluster).filter(LBCluster.name == new_name, LBCluster.id != cl.id).first()
+        ):
+            raise HTTPException(status_code=409, detail=f"实例名称已存在：{new_name}")
+        cl.name = new_name
+
+    if payload.environment is not None and normalize_role_code(current_user.role) != "super_admin":
+        if (current_user.scope_type or "all") == "groups":
+            allowed_groups = {str(v).strip() for v in parse_json_list(current_user.scope_values_json) if str(v).strip()}
+            if payload.environment.strip() not in allowed_groups:
+                raise HTTPException(status_code=403, detail="不能将实例移出当前账号授权分组")
+    if payload.vrrp_interface is not None:
+        v_if = payload.vrrp_interface.strip()
+        if any(ch in v_if for ch in (" ", ";", "{", "}", "\n", "\r", "'", '"')):
+            raise HTTPException(status_code=400, detail=f"无效的 VRRP 网卡名：{v_if}")
+
+    ka_fields = ("keepalived_enabled", "vip_address", "vip_cidr", "vrrp_router_id", "vrrp_interface")
+    ka_changed = False
+    cfg_changed = False
     for field in (
         "environment",
         "description",
@@ -194,15 +308,65 @@ def update_cluster(
     ):
         val = getattr(payload, field)
         if val is not None:
-            setattr(cl, field, val.strip() if isinstance(val, str) and field != "global_custom_snippet" else val)
-    if payload.name is not None:
-        cl.name = payload.name.strip()
+            new_v = val.strip() if isinstance(val, str) and field != "global_custom_snippet" else val
+            if getattr(cl, field) != new_v:
+                if field in ka_fields:
+                    ka_changed = True
+                if field == "global_custom_snippet":
+                    cfg_changed = True
+            setattr(cl, field, new_v)
+
+    if payload.vip_addresses is not None:
+        p_ip, p_cidr, vips_json = _normalize_cluster_vips(
+            payload.vip_addresses, cl.vip_address, cl.vip_cidr or 24
+        )
+        if (cl.vip_address, cl.vip_cidr, cl.vip_addresses_json) != (p_ip, p_cidr, vips_json):
+            cl.vip_address = p_ip
+            cl.vip_cidr = p_cidr
+            cl.vip_addresses_json = vips_json
+            ka_changed = True
+    elif payload.vip_address is not None or payload.vip_cidr is not None:
+        # Keep existing secondary VIPs if primary VIP matches or replace single-VIP JSON cleanly
+        existing_vips: list[str] = []
+        try:
+            parsed_v = json.loads(cl.vip_addresses_json or "[]")
+            if isinstance(parsed_v, list):
+                existing_vips = [str(x).strip() for x in parsed_v if str(x).strip()]
+        except Exception:
+            existing_vips = []
+        if cl.vip_address:
+            merged_list = [f"{cl.vip_address}/{cl.vip_cidr or 24}"] + [
+                v for v in existing_vips[1:] if v.split("/")[0] != cl.vip_address
+            ]
+            p_ip, p_cidr, vips_json = _normalize_cluster_vips(
+                merged_list, cl.vip_address, cl.vip_cidr or 24
+            )
+            cl.vip_address = p_ip
+            cl.vip_cidr = p_cidr
+            cl.vip_addresses_json = vips_json
+        else:
+            cl.vip_addresses_json = "[]"
+
     if payload.vrrp_auth_pass:
         cl.vrrp_auth_pass_enc = crypto_service.encrypt(payload.vrrp_auth_pass)
+        ka_changed = True
+    if cl.keepalived_enabled and not (cl.vip_address or "").strip():
+        raise HTTPException(status_code=400, detail="开启 Keepalived 高可用时必须填写至少一个有效的 VIP 地址")
     db.commit()
     db.refresh(cl)
-    write_audit(db, current_user.username, "cluster.update", f"cluster:{cl.name}", "", "success", get_client_ip(request))
-    return _serialize_cluster(cl)
+    apply_result = None
+    if cfg_changed or ka_changed:
+        apply_result = hot_apply_cluster_config(
+            db,
+            cl,
+            current_user.username,
+            f"更新实例配置 {cl.name}",
+            sync_keepalived=ka_changed,
+        )
+    write_audit(db, current_user.username, "cluster.update", f"cluster:{cl.name}", f"synced={bool(apply_result and apply_result.get('applied'))}", "success", get_client_ip(request))
+    out = _serialize_cluster(cl)
+    out["apply_result"] = apply_result
+    return out
 
 
 @router.delete("/{cluster_id}")
@@ -217,6 +381,7 @@ def delete_cluster(
     if not cl:
         raise HTTPException(status_code=404, detail="Cluster not found")
     name = cl.name
+    db.query(AlertRule).filter(AlertRule.cluster_id == cluster_id).delete(synchronize_session=False)
     db.delete(cl)
     db.commit()
     write_audit(db, current_user.username, "cluster.delete", f"cluster:{name}", "", "success", get_client_ip(request))
@@ -282,6 +447,10 @@ def update_node(
     if not node:
         raise HTTPException(status_code=404, detail="Node not found")
     check_cluster_scope(db, current_user, node.cluster_id)
+    ka_node_changed = (
+        (payload.role is not None and payload.role != node.role)
+        or (payload.vrrp_priority is not None and payload.vrrp_priority != node.vrrp_priority)
+    )
     for field in (
         "name",
         "address",
@@ -304,15 +473,30 @@ def update_node(
         node.private_key_enc = crypto_service.encrypt(payload.private_key)
     if "credential_id" in payload.model_fields_set:
         node.credential_id = payload.credential_id or None
+    elif node.auth_method != "credential":
+        node.credential_id = None
     db.commit()
     db.refresh(node)
+    cl_obj = db.get(LBCluster, node.cluster_id)
+    if ka_node_changed and cl_obj and cl_obj.keepalived_enabled:
+        try:
+            hot_apply_cluster_config(
+                db,
+                cl_obj,
+                current_user.username,
+                f"同步节点 {node.name} 角色/优先级 Keepalived 配置",
+                sync_keepalived=True,
+            )
+            db.refresh(node)
+        except Exception:
+            pass
     try:
         probe_node(db, node)
         db.refresh(node)
     except Exception:
         pass
     write_audit(db, current_user.username, "node.update", f"node:{node.name}", node.address, "success", get_client_ip(request))
-    cl_engine = db.get(LBCluster, node.cluster_id).engine if db.get(LBCluster, node.cluster_id) else ""
+    cl_engine = cl_obj.engine if cl_obj else ""
     return _serialize_node(node, cl_engine)
 
 

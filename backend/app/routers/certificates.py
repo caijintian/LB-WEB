@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import re
 from typing import List, Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import PlainTextResponse
@@ -11,7 +12,12 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import LBCluster, ListenerRoute, SSLCertificate, User
-from app.schemas import CertQuickIssueRequest, CertSelfSignedRequest, CertUploadRequest
+from app.schemas import (
+    CertQuickIssueRequest,
+    CertSelfSignedRequest,
+    CertUpdateRequest,
+    CertUploadRequest,
+)
 from app.security import check_cluster_scope, get_client_ip, require_permissions
 from app.services.audit_service import write_audit
 from app.services.cert_service import (
@@ -19,9 +25,11 @@ from app.services.cert_service import (
     generate_self_signed_cert,
     parse_certificate_pem,
     split_combined_pem,
+    validate_cert_key_pair,
 )
 from app.services.crypto_service import crypto_service
-from app.services.ssh_service import sync_certificate_to_cluster
+from app.services.renderer_service import _safe_ident
+from app.services.ssh_service import hot_apply_cluster_config, sync_certificate_to_cluster
 
 router = APIRouter(prefix="/api/certificates", tags=["certificates"])
 
@@ -57,6 +65,22 @@ def _make_unique_cert_name(db: Session, base_name: str) -> str:
     return candidate
 
 
+def _validate_cert_name_unique(db: Session, name: str, exclude_id: Optional[int] = None) -> None:
+    clean = (name or "").strip()
+    if not clean:
+        raise HTTPException(status_code=400, detail="证书名称不能为空")
+    target_slug = _safe_ident(clean).lower()
+    q = db.query(SSLCertificate)
+    if exclude_id is not None:
+        q = q.filter(SSLCertificate.id != exclude_id)
+    for existing in q.all():
+        if existing.name.strip().lower() == clean.lower() or _safe_ident(existing.name).lower() == target_slug:
+            raise HTTPException(
+                status_code=409,
+                detail=f"证书名称或文件标识冲突：已存在证书「{existing.name}」",
+            )
+
+
 @router.get("")
 def list_certificates(
     current_user: User = Depends(require_permissions("cert:view", "cert:manage", "listener:write")),
@@ -74,12 +98,12 @@ def upload_certificate(
     db: Session = Depends(get_db),
 ):
     name = payload.name.strip()
-    if db.query(SSLCertificate).filter(SSLCertificate.name == name).first():
-        raise HTTPException(status_code=409, detail="证书名称已存在")
+    _validate_cert_name_unique(db, name)
     try:
+        validate_cert_key_pair(payload.cert_pem, payload.key_pem)
         meta = parse_certificate_pem(payload.cert_pem)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"无效的 X.509 PEM 证书内容: {exc}")
+        raise HTTPException(status_code=400, detail=f"无效的证书或私钥内容: {exc}")
 
     cert = SSLCertificate(
         name=name,
@@ -136,14 +160,14 @@ async def upload_certificate_files(
             chain_pem = (chain_pem + "\n" + ch_txt).strip() if chain_pem else ch_txt
 
     try:
+        validate_cert_key_pair(cert_pem, key_pem)
         meta = parse_certificate_pem(cert_pem)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"证书文件解析失败，请确认是 PEM/CRT 文本格式证书: {exc}")
+        raise HTTPException(status_code=400, detail=f"证书与私钥校验失败: {exc}")
 
     if name.strip():
         final_name = name.strip()
-        if db.query(SSLCertificate).filter(SSLCertificate.name == final_name).first():
-            raise HTTPException(status_code=409, detail="证书名称已存在")
+        _validate_cert_name_unique(db, final_name)
     else:
         stem = Path(cert_file.filename or "").stem
         base = meta.get("primary_domain") or stem or "uploaded-cert"
@@ -217,17 +241,19 @@ def quick_issue_certificate(
         else:
             cn = "openlb.internal"
 
-    cert_pem, key_pem, meta = generate_self_signed_cert(
-        common_name=cn,
-        san_domains=",".join(extra_sans),
-        valid_days=payload.valid_days or 3650,
-        include_wildcard=True,
-    )
+    try:
+        cert_pem, key_pem, meta = generate_self_signed_cert(
+            common_name=cn,
+            san_domains=",".join(extra_sans),
+            valid_days=payload.valid_days or 3650,
+            include_wildcard=True,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"证书签发失败: {exc}")
 
     if payload.name.strip():
         final_name = payload.name.strip()
-        if db.query(SSLCertificate).filter(SSLCertificate.name == final_name).first():
-            raise HTTPException(status_code=409, detail="证书名称已存在")
+        _validate_cert_name_unique(db, final_name)
     else:
         prefix = f"{cluster.name}-{cn}" if cluster else f"cert-{cn}"
         final_name = _make_unique_cert_name(db, prefix)
@@ -275,12 +301,14 @@ def create_self_signed_certificate(
     db: Session = Depends(get_db),
 ):
     final_name = payload.name.strip() if payload.name.strip() else _make_unique_cert_name(db, payload.common_name)
-    if db.query(SSLCertificate).filter(SSLCertificate.name == final_name).first():
-        raise HTTPException(status_code=409, detail="证书名称已存在")
+    _validate_cert_name_unique(db, final_name)
 
-    cert_pem, key_pem, meta = generate_self_signed_cert(
-        payload.common_name, payload.san_domains, payload.valid_days
-    )
+    try:
+        cert_pem, key_pem, meta = generate_self_signed_cert(
+            payload.common_name, payload.san_domains, payload.valid_days
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"证书签发失败: {exc}")
     cert = SSLCertificate(
         name=final_name,
         domains=meta["domains"],
@@ -326,11 +354,74 @@ def download_certificate_artifact(
         body = files["haproxy_combined"]
         ext = "pem"
 
-    filename = f"{cert.name}.{ext}"
+    ascii_base = _safe_ident(cert.name)
+    ascii_filename = f"{ascii_base}.{ext}"
+    utf8_filename = quote(f"{cert.name}.{ext}")
     return PlainTextResponse(
         content=body,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={
+            "Content-Disposition": f"attachment; filename=\"{ascii_filename}\"; filename*=UTF-8''{utf8_filename}"
+        },
     )
+
+
+@router.put("/{cert_id}")
+def update_certificate(
+    cert_id: int,
+    payload: CertUpdateRequest,
+    request: Request,
+    current_user: User = Depends(require_permissions("cert:manage")),
+    db: Session = Depends(get_db),
+):
+    """Rotate/replace an existing SSL certificate's PEM + key in-place and optionally sync bound clusters."""
+    cert = db.get(SSLCertificate, cert_id)
+    if not cert:
+        raise HTTPException(status_code=404, detail="Certificate not found")
+    bound_listeners = (
+        db.query(ListenerRoute).filter(ListenerRoute.certificate_id == cert_id).all()
+    )
+    affected_cluster_ids = sorted({lr.cluster_id for lr in bound_listeners})
+    for cid in affected_cluster_ids:
+        check_cluster_scope(db, current_user, cid)
+    try:
+        validate_cert_key_pair(payload.cert_pem, payload.key_pem)
+        meta = parse_certificate_pem(payload.cert_pem)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"无效的证书或私钥内容: {exc}")
+
+    cert.domains = meta["domains"]
+    cert.issuer = meta["issuer"]
+    cert.not_before = meta["not_before"]
+    cert.not_after = meta["not_after"]
+    cert.cert_pem_enc = crypto_service.encrypt(payload.cert_pem.strip()) or ""
+    cert.key_pem_enc = crypto_service.encrypt(payload.key_pem.strip()) or ""
+    cert.chain_pem_enc = crypto_service.encrypt(payload.chain_pem.strip()) if payload.chain_pem.strip() else None
+    if payload.auto_renew is not None:
+        cert.auto_renew = payload.auto_renew
+    cert.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(cert)
+
+    sync_results = []
+    if payload.auto_sync:
+        for cid in affected_cluster_ids:
+            cl = db.get(LBCluster, cid)
+            if cl and cl.nodes:
+                s_res = sync_certificate_to_cluster(db, cert, cl)
+                sync_results.append({"cluster_id": cl.id, "cluster_name": cl.name, **s_res})
+
+    write_audit(
+        db,
+        current_user.username,
+        "cert.update",
+        f"cert:{cert.name}",
+        f"domains={cert.domains}, clusters={len(sync_results)}",
+        "success",
+        get_client_ip(request),
+    )
+    out = _serialize_cert(cert)
+    out["sync_results"] = sync_results
+    return out
 
 
 @router.get("/{cert_id}/formats")
@@ -346,13 +437,14 @@ def inspect_cert_formats(
     cert_pem = crypto_service.decrypt(cert.cert_pem_enc) or ""
     chain_pem = crypto_service.decrypt(cert.chain_pem_enc) or ""
     artifacts = build_engine_cert_files(cert_pem, "-----PRIVATE KEY REDACTED-----", chain_pem)
+    slug = _safe_ident(cert.name)
     return {
         "name": cert.name,
         "nginx_paths": [
-            f"/etc/nginx/certs/{cert.name}.fullchain.pem",
-            f"/etc/nginx/certs/{cert.name}.privkey.pem",
+            f"/etc/nginx/certs/{slug}.fullchain.pem",
+            f"/etc/nginx/certs/{slug}.privkey.pem",
         ],
-        "haproxy_path": f"/etc/haproxy/certs/{cert.name}.pem",
+        "haproxy_path": f"/etc/haproxy/certs/{slug}.pem",
         "nginx_fullchain_preview": artifacts["nginx_fullchain"][:600],
     }
 
@@ -388,17 +480,53 @@ def sync_cert_to_cluster(
 def delete_certificate(
     cert_id: int,
     request: Request,
+    force: bool = Query(default=False),
     current_user: User = Depends(require_permissions("cert:manage")),
     db: Session = Depends(get_db),
 ):
     cert = db.get(SSLCertificate, cert_id)
     if not cert:
         raise HTTPException(status_code=404, detail="Certificate not found")
-    db.query(ListenerRoute).filter(ListenerRoute.certificate_id == cert_id).update(
-        {ListenerRoute.certificate_id: None}, synchronize_session=False
+    bound_listeners = (
+        db.query(ListenerRoute)
+        .filter(ListenerRoute.certificate_id == cert_id)
+        .order_by(ListenerRoute.id.asc())
+        .all()
     )
+    active_https = [
+        lr for lr in bound_listeners if (lr.protocol or "").lower() == "https" and lr.enabled
+    ]
+    if active_https and not force:
+        names = "、".join(f"{lr.name}(:{lr.bind_port})" for lr in active_https[:5])
+        suffix = f" 等 {len(active_https)} 条监听" if len(active_https) > 5 else ""
+        raise HTTPException(
+            status_code=409,
+            detail=f"该证书正被运行中的 HTTPS 监听引用（{names}{suffix}），请先为监听更换其他证书、停止监听，或使用强制删除",
+        )
+    if bound_listeners and not force:
+        names = "、".join(f"{lr.name}(:{lr.bind_port})" for lr in bound_listeners[:5])
+        raise HTTPException(
+            status_code=409,
+            detail=f"该证书仍关联在监听（{names}）上，请先解绑后再删除",
+        )
+
+    affected_cluster_ids = sorted({lr.cluster_id for lr in bound_listeners})
+    for cid in affected_cluster_ids:
+        check_cluster_scope(db, current_user, cid)
+    if bound_listeners:
+        for lr in bound_listeners:
+            lr.certificate_id = None
+            # Auto-stop active HTTPS listeners whose certificate was force-deleted so default.pem never breaks syntax check
+            if (lr.protocol or "").lower() == "https" and lr.enabled:
+                lr.enabled = False
     name = cert.name
     db.delete(cert)
     db.commit()
-    write_audit(db, current_user.username, "cert.delete", f"cert:{name}", "", "success", get_client_ip(request))
-    return {"message": "Certificate deleted"}
+    sync_results = []
+    for cid in affected_cluster_ids:
+        cl = db.get(LBCluster, cid)
+        if cl:
+            res = hot_apply_cluster_config(db, cl, current_user.username, f"删除证书 {name} 同步配置")
+            sync_results.append({"cluster_id": cl.id, "cluster_name": cl.name, **res})
+    write_audit(db, current_user.username, "cert.delete", f"cert:{name}", f"clusters={len(sync_results)}", "success", get_client_ip(request))
+    return {"message": "Certificate deleted", "sync_results": sync_results}

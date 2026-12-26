@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react'
-import { CheckCircleOutlined, CloudUploadOutlined, RollbackOutlined } from '@ant-design/icons'
 import {
   App as AntdApp,
   Button,
@@ -14,6 +13,7 @@ import { api } from '../../api/client'
 import { SkylineCodeDiff } from '../../components/skyline/SkylineCodeDiff'
 import { SkylineStatus } from '../../components/skyline/SkylineStatus'
 import type { SnapshotItem } from '../../types'
+import { formatLocalTime } from '../../utils/formatters'
 
 interface PreviewData {
   cluster_id: number
@@ -22,6 +22,7 @@ interface PreviewData {
   current_version: number
   rendered_config: string
   rendered_upstreams: string
+  rendered_stream?: string
   keepalived_master: string
   keepalived_backup: string
   diff: string
@@ -75,7 +76,11 @@ export const ReleasesTab: React.FC<ReleasesTabProps> = ({ clusterId, canWrite, o
         }
       )
       setLastResult({ status: res.data.status, log: res.data.publish_log })
-      message.success(dryRun ? '语法预检完成' : `同步结果：${res.data.status}`)
+      if (res.data.status === 'failed') {
+        message.error(dryRun ? '语法预检未通过，请查看下方事务日志' : '配置同步失败（已自动回滚），请查看事务日志')
+      } else {
+        message.success(dryRun ? '语法预检通过' : '配置已热加载同步生效')
+      }
       await loadData()
       if (onChanged) await onChanged()
     } finally {
@@ -90,7 +95,11 @@ export const ReleasesTab: React.FC<ReleasesTabProps> = ({ clusterId, canWrite, o
         `/releases/${clusterId}/rollback/${snapId}`
       )
       setLastResult({ status: res.data.status, log: res.data.publish_log })
-      message.success('已执行配置版本回滚')
+      if (res.data.status === 'failed') {
+        message.error('配置回滚失败，请查看下方事务执行日志')
+      } else {
+        message.success('已执行配置版本回滚并同步生效')
+      }
       await loadData()
       if (onChanged) await onChanged()
     } finally {
@@ -100,112 +109,118 @@ export const ReleasesTab: React.FC<ReleasesTabProps> = ({ clusterId, canWrite, o
 
   return (
     <div className="space-y-4">
-      {/* Auto Hot-Reload Status Bar */}
       {canWrite && preview && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border border-[#e4e7ed] bg-white px-4 py-3">
-          <div className="flex flex-wrap items-center gap-4">
-            <span className="text-[12px] text-[#4e5969]">
-              监听与服务器组变更会自动热加载至所有节点，无需手动发布；此处用于查看配置快照与历史回滚。
-            </span>
-            <Checkbox
-              checked={syncKeepalived}
-              onChange={(e) => setSyncKeepalived(e.target.checked)}
-            >
-              重推时同步 Keepalived
-            </Checkbox>
-          </div>
-
-          <Space size={8}>
-            <Button
-              icon={<CheckCircleOutlined />}
-              loading={publishing}
-              onClick={() => executePublish(true)}
-            >
-              语法预检
-            </Button>
+        <div className="xc-toolbar">
+          <div className="xc-toolbar-left">
             <Popconfirm
               title="确认将当前配置立即重新热加载同步至集群节点？"
               onConfirm={() => executePublish(false)}
             >
-              <Button className="sky-btn-outline" icon={<CloudUploadOutlined />} loading={publishing}>
+              <Button type="primary" loading={publishing}>
                 重新同步节点
               </Button>
             </Popconfirm>
-          </Space>
+            <Button loading={publishing} onClick={() => executePublish(true)}>
+              语法预检
+            </Button>
+            <Checkbox
+              checked={syncKeepalived}
+              onChange={(e) => setSyncKeepalived(e.target.checked)}
+            >
+              同步更新 Keepalived 配置
+            </Checkbox>
+          </div>
         </div>
       )}
 
-      {/* Config & Diff Viewer */}
       {preview && (
-        <div className="border border-[#e4e7ed] bg-white">
-          <Tabs
-            className="skyline-detail-tabs"
-            items={[
-              {
-                key: 'main',
-                label: preview.engine === 'haproxy' ? 'haproxy.cfg' : 'openlb_routes.conf',
-                children: (
+        <Tabs
+          items={[
+            {
+              key: 'main',
+              label: preview.engine === 'haproxy' ? 'haproxy.cfg' : 'openlb_routes.conf',
+              children: (
+                <SkylineCodeDiff
+                  title={
+                    preview.engine === 'haproxy'
+                      ? '/etc/haproxy/haproxy.cfg'
+                      : '/etc/nginx/conf.d/openlb_routes.conf'
+                  }
+                  content={editableConfig}
+                  editable={manualMode}
+                  onChange={setEditableConfig}
+                  extraActions={
+                    canWrite && (
+                      <Checkbox
+                        checked={manualMode}
+                        onChange={(e) => setManualMode(e.target.checked)}
+                      >
+                        手工微调源码
+                      </Checkbox>
+                    )
+                  }
+                />
+              )
+            },
+            ...(preview.engine === 'nginx'
+              ? [
+                  {
+                    key: 'upstreams',
+                    label: 'openlb_upstreams.conf',
+                    children: (
+                      <SkylineCodeDiff
+                        title="/etc/nginx/conf.d/openlb_upstreams.conf"
+                        content={preview.rendered_upstreams}
+                      />
+                    )
+                  },
+                  ...(preview.rendered_stream
+                    ? [
+                        {
+                          key: 'stream',
+                          label: 'openlb_stream.conf (四层 TCP)',
+                          children: (
+                            <SkylineCodeDiff
+                              title="/etc/nginx/conf.d/stream/openlb_stream.conf"
+                              content={preview.rendered_stream}
+                            />
+                          )
+                        }
+                      ]
+                    : [])
+                ]
+              : []),
+            {
+              key: 'diff',
+              label: preview.has_changes ? '版本差异 (有变更)' : '版本差异 (一致)',
+              children: (
+                <SkylineCodeDiff
+                  title={`Unified Diff · 当前生效版本 v${preview.current_version}`}
+                  content={preview.diff || '当前渲染结果与最新快照一致，无差异行'}
+                  mode="diff"
+                />
+              )
+            },
+            {
+              key: 'keepalived',
+              label: 'Keepalived 主备配置',
+              children: (
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <SkylineCodeDiff
-                    title={
-                      preview.engine === 'haproxy'
-                        ? '/etc/haproxy/haproxy.cfg'
-                        : '/etc/nginx/conf.d/openlb_routes.conf'
-                    }
-                    content={editableConfig}
-                    editable={manualMode}
-                    onChange={setEditableConfig}
-                    extraActions={
-                      canWrite && (
-                        <Checkbox
-                          checked={manualMode}
-                          onChange={(e) => setManualMode(e.target.checked)}
-                          style={{ color: '#cbd5e1', fontSize: 12 }}
-                        >
-                          手工微调源码
-                        </Checkbox>
-                      )
-                    }
+                    title="MASTER /etc/keepalived/keepalived.conf"
+                    content={preview.keepalived_master}
+                    maxHeight={360}
                   />
-                )
-              },
-              ...(preview.engine === 'nginx'
-                ? [
-                    {
-                      key: 'upstreams',
-                      label: 'openlb_upstreams.conf',
-                      children: (
-                        <SkylineCodeDiff
-                          title="/etc/nginx/conf.d/openlb_upstreams.conf"
-                          content={preview.rendered_upstreams}
-                        />
-                      )
-                    }
-                  ]
-                : []),
-              {
-                key: 'diff',
-                label: preview.has_changes ? '版本差异 (有待发布变更)' : '版本差异 (无变更)',
-                children: (
                   <SkylineCodeDiff
-                    title={`Unified Diff · 当前生效版本 v${preview.current_version}`}
-                    content={preview.diff || '当前渲染结果与最新快照一致，无差异行'}
-                    mode="diff"
+                    title="BACKUP /etc/keepalived/keepalived.conf"
+                    content={preview.keepalived_backup}
+                    maxHeight={360}
                   />
-                )
-              },
-              {
-                key: 'keepalived',
-                label: 'Keepalived 主备配置',
-                children: (
-                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                    <SkylineCodeDiff title="MASTER /etc/keepalived/keepalived.conf" content={preview.keepalived_master} maxHeight={360} />
-                    <SkylineCodeDiff title="BACKUP /etc/keepalived/keepalived.conf" content={preview.keepalived_backup} maxHeight={360} />
-                  </div>
-                )
-              }
-            ]}
-          />
-        </div>
+                </div>
+              )
+            }
+          ]}
+        />
       )}
 
       {lastResult && (
@@ -216,11 +231,8 @@ export const ReleasesTab: React.FC<ReleasesTabProps> = ({ clusterId, canWrite, o
         />
       )}
 
-      {/* Snapshot History */}
-      <div className="border border-[#e4e7ed] bg-white">
-        <div className="sky-panel-header">
-          <span className="sky-panel-title">历史发布快照 ({snapshots.length})</span>
-        </div>
+      <div>
+        <div className="xc-sec-title">历史发布快照 ({snapshots.length})</div>
         <Table<SnapshotItem>
           rowKey="id"
           pagination={{ pageSize: 10, showSizeChanger: false }}
@@ -229,8 +241,8 @@ export const ReleasesTab: React.FC<ReleasesTabProps> = ({ clusterId, canWrite, o
             {
               title: '版本号',
               dataIndex: 'version',
-              width: 84,
-              render: (v: number) => <span className="mono-num font-medium">v{v}</span>
+              width: 90,
+              render: (v: number) => <span className="mono-num">v{v}</span>
             },
             {
               title: '发布状态',
@@ -239,15 +251,13 @@ export const ReleasesTab: React.FC<ReleasesTabProps> = ({ clusterId, canWrite, o
               render: (s: string) => <SkylineStatus status={s} />
             },
             {
-              title: '灰度模式',
+              title: '下发策略',
               dataIndex: 'canary_mode',
-              width: 100,
-              render: (v: boolean) => (
-                <span className="text-[12px] text-[#5c6470]">{v ? '备机先行' : '全量下发'}</span>
-              )
+              width: 110,
+              render: (v: boolean) => <span>{v ? '备机先行' : '全量下发'}</span>
             },
             {
-              title: '执行人',
+              title: '执行账号',
               dataIndex: 'triggered_by',
               width: 110
             },
@@ -255,48 +265,38 @@ export const ReleasesTab: React.FC<ReleasesTabProps> = ({ clusterId, canWrite, o
               title: '变更摘要',
               dataIndex: 'diff_summary',
               ellipsis: true,
-              render: (v: string) => <span className="text-[12px] text-[#5c6470]">{v || '-'}</span>
+              render: (v: string) => <span>{v || '-'}</span>
             },
             {
               title: '时间',
               dataIndex: 'created_at',
-              width: 165,
+              width: 170,
               render: (v: string | null) => (
-                <span className="mono-num text-[12px] text-[#86909c]">
-                  {v ? v.replace('T', ' ').slice(0, 19) : '-'}
-                </span>
+                <span className="mono-num">{formatLocalTime(v)}</span>
               )
             },
             {
               title: '操作',
-              width: 140,
-              align: 'right',
+              width: 130,
               render: (_, r) => (
-                <Space size={12}>
-                  <Button
-                    type="link"
-                    size="small"
-                    style={{ padding: 0 }}
-                    onClick={() => setViewSnap(r)}
-                  >
-                    详情
-                  </Button>
+                <div className="xc-actions">
+                  <button type="button" className="xc-link" onClick={() => setViewSnap(r)}>
+                    查看详情
+                  </button>
                   {canWrite && (
-                    <Popconfirm
-                      title={`确认将集群回滚至快照版本 v${r.version}？`}
-                      onConfirm={() => executeRollback(r.id)}
-                    >
-                      <Button
-                        type="link"
-                        size="small"
-                        style={{ padding: 0 }}
-                        icon={<RollbackOutlined />}
+                    <>
+                      <i className="xc-sep">|</i>
+                      <Popconfirm
+                        title={`确认将集群回滚至快照版本 v${r.version}？`}
+                        onConfirm={() => executeRollback(r.id)}
                       >
-                        回滚
-                      </Button>
-                    </Popconfirm>
+                        <button type="button" className="xc-link">
+                          回滚
+                        </button>
+                      </Popconfirm>
+                    </>
                   )}
-                </Space>
+                </div>
               )
             }
           ]}
@@ -308,6 +308,7 @@ export const ReleasesTab: React.FC<ReleasesTabProps> = ({ clusterId, canWrite, o
         width={760}
         open={viewSnap !== null}
         onClose={() => setViewSnap(null)}
+        footer={<Button onClick={() => setViewSnap(null)}>关闭</Button>}
       >
         {viewSnap && (
           <div className="space-y-4">
@@ -319,7 +320,7 @@ export const ReleasesTab: React.FC<ReleasesTabProps> = ({ clusterId, canWrite, o
             <SkylineCodeDiff
               title="事务执行日志"
               content={viewSnap.publish_log || '无日志'}
-              maxHeight={220}
+              maxHeight={260}
             />
           </div>
         )}

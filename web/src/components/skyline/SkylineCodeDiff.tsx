@@ -1,6 +1,7 @@
 import React from 'react'
 import { CopyOutlined } from '@ant-design/icons'
 import { App as AntdApp, Button } from 'antd'
+import { copyTextToClipboard } from '../../utils/formatters'
 
 interface SkylineCodeDiffProps {
   title: string
@@ -24,8 +25,9 @@ export const SkylineCodeDiff: React.FC<SkylineCodeDiffProps> = ({
   const { message } = AntdApp.useApp()
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(content)
-    message.success('已复制到剪贴板')
+    const ok = await copyTextToClipboard(content)
+    if (ok) message.success('已复制到剪贴板')
+    else message.error('复制失败，请手动选中复制')
   }
 
   const lines = (content || '').split('\n')

@@ -74,9 +74,9 @@ function bezierPath(a: BoxCoord, b: BoxCoord): string {
 
 function getProtoColor(proto: string, isDark: boolean): string {
   const p = (proto || '').toLowerCase()
-  if (p === 'https') return isDark ? '#34d399' : '#059669'
-  if (p === 'tcp') return isDark ? '#c084fc' : '#6d28d9'
-  return isDark ? '#60a5fa' : '#2563eb'
+  if (p === 'https') return isDark ? '#3fb950' : '#1e8e3e'
+  if (p === 'tcp') return isDark ? '#8b949e' : '#555555'
+  return isDark ? '#58a6ff' : '#0064c8'
 }
 
 function isSrvDown(s: { state: string; runtime_status: string }): boolean {
@@ -85,20 +85,23 @@ function isSrvDown(s: { state: string; runtime_status: string }): boolean {
 }
 
 function getSrvLabel(
-  s: { state: string; runtime_status: string },
+  s: { state: string; runtime_status: string; weight?: number },
   isDark: boolean
 ): { text: string; color: string } {
   const rt = (s.runtime_status || '').toUpperCase()
   if (s.state === 'maint' || rt.startsWith('MAINT')) {
-    return { text: '已摘流', color: isDark ? '#f87171' : '#dc2626' }
+    return { text: '暂停转发', color: isDark ? '#f87171' : '#dc2626' }
   }
-  if (s.state === 'drain' || rt.startsWith('DRAIN')) {
-    return { text: '排空中', color: isDark ? '#fbbf24' : '#d97706' }
+  if (s.state === 'drain' || rt.startsWith('DRAIN') || s.weight === 0) {
+    return { text: '权重为 0', color: isDark ? '#fbbf24' : '#d97706' }
   }
   if (rt.startsWith('DOWN')) {
     return { text: '异常', color: isDark ? '#f87171' : '#dc2626' }
   }
-  return { text: '健康', color: isDark ? '#34d399' : '#059669' }
+  if (!rt || rt === 'UNKNOWN') {
+    return { text: '待探测', color: isDark ? '#94a3b8' : '#64748b' }
+  }
+  return { text: '正常', color: isDark ? '#34d399' : '#059669' }
 }
 
 export const TopologyGraph: React.FC<TopologyGraphProps> = ({
@@ -108,6 +111,7 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
 }) => {
   const { isDark } = useThemeMode()
   const [focusListenerId, setFocusListenerId] = useState<'all' | number>('all')
+  const [focusPoolId, setFocusPoolId] = useState<number | null>(null)
   const [onlyAbnormal, setOnlyAbnormal] = useState(false)
   const [hoveredPoolId, setHoveredPoolId] = useState<number | null>(null)
   const [hoveredListenerId, setHoveredListenerId] = useState<number | null>(null)
@@ -163,7 +167,7 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
   const poolAbnormalSet = useMemo(() => {
     const set = new Set<number>()
     data.pools.forEach((p) => {
-      if (p.servers.some((s) => isSrvDown(s) || s.state === 'drain')) {
+      if (p.servers.some((s) => isSrvDown(s))) {
         set.add(p.id)
       }
     })
@@ -178,9 +182,13 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
     [data.listeners, poolAbnormalSet]
   )
 
+  const abnormalCount = Math.max(abnormalListenerCount, poolAbnormalSet.size)
+
   const visibleData = useMemo(() => {
     let visListeners = data.listeners
-    if (focusListenerId !== 'all') {
+    if (focusPoolId !== null) {
+      visListeners = visListeners.filter((lr) => lr.default_pool_id === focusPoolId)
+    } else if (focusListenerId !== 'all') {
       visListeners = visListeners.filter((lr) => lr.id === focusListenerId)
     } else if (onlyAbnormal) {
       visListeners = visListeners.filter(
@@ -193,7 +201,9 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
     )
 
     let visPools = data.pools
-    if (focusListenerId !== 'all') {
+    if (focusPoolId !== null) {
+      visPools = data.pools.filter((p) => p.id === focusPoolId)
+    } else if (focusListenerId !== 'all') {
       visPools = data.pools.filter((p) => refPoolIds.has(p.id))
     } else if (onlyAbnormal) {
       visPools = data.pools.filter((p) => poolAbnormalSet.has(p.id) || refPoolIds.has(p.id))
@@ -212,7 +222,7 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
       pools: visPools,
       servers: visServers
     }
-  }, [data, focusListenerId, onlyAbnormal, poolAbnormalSet])
+  }, [data, focusListenerId, focusPoolId, onlyAbnormal, poolAbnormalSet])
 
   const allServersFlat = useMemo(
     () =>
@@ -324,7 +334,7 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
 
   const commitWeight = async (next: number) => {
     if (!selectedServer) return
-    const clamped = Math.max(0, Math.min(256, Math.round(next)))
+    const clamped = Math.max(0, Math.min(100, Math.round(next)))
     setWeightInput(clamped)
     setWeightDraft(String(clamped))
     if (clamped === selectedServer.weight) return
@@ -335,7 +345,7 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
     <div className="space-y-3">
       {/* Theme-Safe Filter & Legend Bar */}
       <div
-        className="flex flex-wrap items-center justify-between gap-2.5 rounded-[10px] border px-3.5 py-2.5"
+        className="flex flex-wrap items-center justify-between gap-2.5 rounded-[2px] border px-3.5 py-2"
         style={{
           borderColor: 'var(--pc-border)',
           background: 'var(--pc-surface-subtle)'
@@ -345,9 +355,10 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
           <div className="alb-seg-group flex-wrap">
             <button
               type="button"
-              className={`alb-seg-btn ${focusListenerId === 'all' && !onlyAbnormal ? 'active' : ''}`}
+              className={`alb-seg-btn ${focusListenerId === 'all' && focusPoolId === null && !onlyAbnormal ? 'active' : ''}`}
               onClick={() => {
                 setFocusListenerId('all')
+                setFocusPoolId(null)
                 setOnlyAbnormal(false)
               }}
             >
@@ -357,9 +368,10 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
               <button
                 key={lr.id}
                 type="button"
-                className={`alb-seg-btn mono-num ${focusListenerId === lr.id ? 'active' : ''}`}
+                className={`alb-seg-btn mono-num ${focusListenerId === lr.id && focusPoolId === null ? 'active' : ''}`}
                 onClick={() => {
                   setFocusListenerId(lr.id)
+                  setFocusPoolId(null)
                   setOnlyAbnormal(false)
                 }}
               >
@@ -368,11 +380,12 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
             ))}
           </div>
 
-          {abnormalListenerCount > 0 && (
+          {abnormalCount > 0 && (
             <button
               type="button"
               onClick={() => {
                 setFocusListenerId('all')
+                setFocusPoolId(null)
                 setOnlyAbnormal((v) => !v)
               }}
               className={`alb-seg-btn danger-btn ${onlyAbnormal ? 'active' : ''}`}
@@ -381,7 +394,7 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
                 borderRadius: 7
               }}
             >
-              仅异常 ({abnormalListenerCount})
+              仅异常 ({abnormalCount})
             </button>
           )}
         </div>
@@ -413,14 +426,14 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
               className="inline-block h-[2px] w-[10px] border-t border-dashed"
               style={{ borderColor: palette.errColor }}
             />
-            异常 / 摘流
+            异常 / 已停用
           </span>
         </div>
       </div>
 
-      {/* Theme-Adaptive Rounded SVG Topology Canvas */}
+      {/* Theme-Adaptive SVG Topology Canvas */}
       <div
-        className="overflow-x-auto rounded-[10px] border"
+        className="overflow-x-auto rounded-[2px] border"
         style={{
           borderColor: 'var(--pc-border)',
           backgroundColor: palette.canvasBg
@@ -542,14 +555,11 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
             const dotColor =
               n.status === 'online'
                 ? palette.okColor
+                : n.status === 'degraded'
+                ? palette.warnColor
                 : n.status === 'offline'
                 ? palette.errColor
                 : palette.textMuted
-            const roleText = n.vip_holder
-              ? '主节点 · VIP'
-              : data.cluster.keepalived_enabled
-              ? '备节点'
-              : '独立节点'
             return (
               <g key={`node-${n.id}`} transform={`translate(${box.x}, ${box.y})`}>
                 <rect
@@ -561,8 +571,8 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
                   strokeWidth={n.vip_holder ? 1.5 : 1}
                 />
                 <circle cx="14" cy="22" r="3.5" fill={dotColor} />
-                <text x="24" y="26" fontSize="13" fontWeight="600" fill={palette.textPrimary}>
-                  {n.name}
+                <text x="24" y="26" fontSize="12.5" fontWeight="600" fill={palette.textPrimary}>
+                  {n.name.length > 10 ? `${n.name.slice(0, 9)}...` : n.name}
                 </text>
                 <text
                   x={box.w - 11}
@@ -572,7 +582,7 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
                   fill={n.vip_holder ? palette.brandBorder : palette.textMuted}
                   fontWeight={n.vip_holder ? '600' : '500'}
                 >
-                  {roleText}
+                  {n.vip_holder ? '主·VIP' : data.cluster.keepalived_enabled ? '备节点' : '独立'}
                 </text>
                 <text
                   x="14"
@@ -695,6 +705,11 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
                 transform={`translate(${box.x}, ${box.y})`}
                 onMouseEnter={() => setHoveredPoolId(p.id)}
                 onMouseLeave={() => setHoveredPoolId(null)}
+                onClick={() => {
+                  setFocusListenerId('all')
+                  setOnlyAbnormal(false)
+                  setFocusPoolId((prev) => (prev === p.id ? null : p.id))
+                }}
                 style={{ cursor: 'pointer' }}
               >
                 <rect
@@ -758,6 +773,8 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
               ? palette.errColor
               : s.state === 'drain'
               ? palette.warnColor
+              : !s.runtime_status || s.runtime_status.toUpperCase() === 'UNKNOWN'
+              ? palette.textMuted
               : palette.okColor
             return (
               <g
@@ -872,13 +889,13 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
             {canWrite && (
               <>
                 <div
-                  className="rounded-[10px] border p-4"
+                  className="rounded-[2px] border p-4"
                   style={{
                     borderColor: 'var(--pc-border)',
                     background: 'var(--pc-surface)'
                   }}
                 >
-                  <div className="mb-2 flex items-center justify-between text-[12.5px]">
+                  <div className="mb-2 flex items-center justify-between text-[12px]">
                     <div className="flex items-center gap-2 pc-text-muted">
                       <span className="font-medium pc-text">流量权重</span>
                       <span className="inline-flex items-center gap-1">
@@ -888,9 +905,14 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
                             type="button"
                             disabled={submitting}
                             onClick={() => commitWeight(p)}
-                            className={`dispatch-preset-btn mono-num ${
-                              weightInput === p ? 'active' : ''
-                            }`}
+                            className="mono-num cursor-pointer rounded-[2px] border px-2 py-0.5 text-[11.5px]"
+                            style={{
+                              borderColor:
+                                weightInput === p ? 'var(--pc-brand)' : 'var(--pc-border-strong)',
+                              background:
+                                weightInput === p ? 'var(--pc-brand-soft)' : 'var(--pc-surface)',
+                              color: weightInput === p ? 'var(--pc-brand)' : 'var(--pc-text)'
+                            }}
                           >
                             {p}
                           </button>
@@ -906,7 +928,7 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
                         const clean = e.target.value.replace(/[^0-9]/g, '')
                         setWeightDraft(clean)
                         const num = Number.parseInt(clean, 10)
-                        if (!Number.isNaN(num)) setWeightInput(Math.max(0, Math.min(256, num)))
+                        if (!Number.isNaN(num)) setWeightInput(Math.max(0, Math.min(100, num)))
                       }}
                       onBlur={() => {
                         const parsed = Number.parseInt(weightDraft.trim(), 10)
@@ -920,13 +942,18 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
                       }}
-                      className="dispatch-weight-box mono-num"
+                      className="mono-num h-[26px] w-[58px] rounded-[2px] border px-2 text-right text-[12px]"
+                      style={{
+                        borderColor: 'var(--pc-border-strong)',
+                        background: 'var(--pc-surface)',
+                        color: 'var(--pc-text)'
+                      }}
                     />
                   </div>
 
                   <Slider
                     min={0}
-                    max={256}
+                    max={100}
                     value={weightInput}
                     disabled={submitting}
                     onChange={(v) => {
@@ -938,54 +965,54 @@ export const TopologyGraph: React.FC<TopologyGraphProps> = ({
                 </div>
 
                 <div
-                  className="flex items-center justify-between rounded-[10px] border p-4"
+                  className="flex items-center justify-between rounded-[2px] border p-4"
                   style={{
                     borderColor: 'var(--pc-border)',
                     background: 'var(--pc-surface)'
                   }}
                 >
-                  <span className="text-[12.5px] font-medium pc-text">调度状态</span>
-                  <div className="dispatch-seg-control" role="group">
+                  <span className="text-[12px] font-medium pc-text">运行状态</span>
+                  <div className="xc-seg-group" role="group">
                     <button
                       type="button"
                       disabled={submitting || selectedServer.state === 'ready'}
                       onClick={() => runAction({ state: 'ready' })}
-                      className={`dispatch-seg-item ${
-                        selectedServer.state === 'ready' ? 'is-ready' : ''
+                      className={`xc-seg-btn ${
+                        selectedServer.state === 'ready' ? 'active' : ''
                       }`}
                     >
-                      在线
+                      正常启用
                     </button>
 
                     <Popconfirm
-                      title="切换至排空？"
+                      title="确认将权重置零（不分配新连接，保持存量会话）？"
                       disabled={submitting || selectedServer.state === 'drain'}
                       onConfirm={() => runAction({ state: 'drain' })}
                     >
                       <button
                         type="button"
                         disabled={submitting || selectedServer.state === 'drain'}
-                        className={`dispatch-seg-item ${
-                          selectedServer.state === 'drain' ? 'is-drain' : ''
+                        className={`xc-seg-btn ${
+                          selectedServer.state === 'drain' ? 'active' : ''
                         }`}
                       >
-                        排空
+                        权重置零
                       </button>
                     </Popconfirm>
 
                     <Popconfirm
-                      title="立即摘流？"
+                      title="确认暂停该后端服务器转发？"
                       disabled={submitting || selectedServer.state === 'maint'}
                       onConfirm={() => runAction({ state: 'maint' })}
                     >
                       <button
                         type="button"
                         disabled={submitting || selectedServer.state === 'maint'}
-                        className={`dispatch-seg-item ${
-                          selectedServer.state === 'maint' ? 'is-maint' : ''
+                        className={`xc-seg-btn ${
+                          selectedServer.state === 'maint' ? 'active' : ''
                         }`}
                       >
-                        摘流
+                        暂停转发
                       </button>
                     </Popconfirm>
                   </div>

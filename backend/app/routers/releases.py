@@ -14,8 +14,9 @@ from app.services.renderer_service import (
     render_haproxy_config,
     render_keepalived_config,
     render_nginx_configs,
+    render_nginx_stream_config,
 )
-from app.services.ssh_service import publish_cluster_transaction
+from app.services.ssh_service import publish_cluster_transaction, restore_cluster_topology_snapshot
 
 router = APIRouter(prefix="/api/releases", tags=["releases"])
 
@@ -34,8 +35,11 @@ def preview_cluster_config(
 
     last_snap = (
         db.query(ConfigSnapshot)
-        .filter(ConfigSnapshot.cluster_id == cl.id)
-        .order_by(ConfigSnapshot.version.desc())
+        .filter(
+            ConfigSnapshot.cluster_id == cl.id,
+            ConfigSnapshot.status.in_(["published", "rolled_back"]),
+        )
+        .order_by(ConfigSnapshot.id.desc())
         .first()
     )
     prev_cfg = last_snap.rendered_config if last_snap else ""
@@ -43,8 +47,10 @@ def preview_cluster_config(
     if cl.engine == "haproxy":
         rendered_main = render_haproxy_config(db, cl)
         rendered_upstreams = ""
+        rendered_stream = ""
     else:
         rendered_main, rendered_upstreams = render_nginx_configs(db, cl)
+        rendered_stream = render_nginx_stream_config(db, cl)
 
     vrrp_pass = crypto_service.decrypt(cl.vrrp_auth_pass_enc) or "openlb88"
     diff_txt = build_unified_diff(prev_cfg, rendered_main, label=f"{cl.name}.{cl.engine}")
@@ -55,6 +61,7 @@ def preview_cluster_config(
         "current_version": cl.config_version,
         "rendered_config": rendered_main,
         "rendered_upstreams": rendered_upstreams,
+        "rendered_stream": rendered_stream,
         "keepalived_master": render_keepalived_config(cl, "master", 110, vrrp_pass) if cl.keepalived_enabled else "",
         "keepalived_backup": render_keepalived_config(cl, "backup", 90, vrrp_pass) if cl.keepalived_enabled else "",
         "diff": diff_txt,
@@ -153,13 +160,20 @@ def rollback_to_snapshot(
     if not cl or not target or target.cluster_id != cl.id:
         raise HTTPException(status_code=404, detail="Snapshot not found for this cluster")
 
+    # Restore structured DB topology state first when available so UI & future hot-applies stay in sync with rollback
+    restored_from_topology = False
+    if not dry_run and (target.topology_state_json or "").strip():
+        restored_from_topology = restore_cluster_topology_snapshot(db, cl, target.topology_state_json)
+
     snap = publish_cluster_transaction(
         db=db,
         cluster=cl,
         triggered_by=current_user.username,
         canary_backup_first=True,
         dry_run=dry_run,
-        override_config=target.rendered_config,
+        override_config=None if restored_from_topology else target.rendered_config,
+        override_upstreams=None if restored_from_topology else (target.rendered_upstreams or None),
+        override_stream=None if restored_from_topology else (target.rendered_stream or None),
         comment=f"Rollback to snapshot v{target.version} (id={target.id})",
     )
     if snap.status == "published":

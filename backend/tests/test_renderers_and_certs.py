@@ -95,6 +95,7 @@ vrrp_instance VI_1 {
     priority 110
     virtual_ipaddress {
         10.20.30.136/24 dev enp6s18 label enp6s18:1
+        10.20.30.163/24 dev enp6s18 label enp6s18:2
     }
 }
 """
@@ -102,6 +103,7 @@ vrrp_instance VI_1 {
     assert p_ka is not None
     assert p_ka["vip_address"] == "10.20.30.136"
     assert p_ka["vip_cidr"] == 24
+    assert p_ka["vip_addresses"] == ["10.20.30.136/24", "10.20.30.163/24"]
     assert p_ka["vrrp_router_id"] == 88
     assert p_ka["vrrp_interface"] == "enp6s18"
 

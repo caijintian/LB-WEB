@@ -12,6 +12,8 @@ from ..models import (
     AuditLog,
     BackendServer,
     ConfigSnapshot,
+    IPACLEntry,
+    IPACLGroup,
     LBCluster,
     LBNode,
     ListenerRoute,
@@ -20,6 +22,7 @@ from ..models import (
     SSLCertificate,
     UpstreamPool,
 )
+from .acl_service import is_entry_active, resolve_listener_acl
 from .ssh_service import format_clean_engine_version
 
 _PROCESS_START_TS = time.time()
@@ -78,6 +81,8 @@ def render_prometheus_metrics(db: Session) -> str:
     servers = db.query(BackendServer).order_by(BackendServer.id.asc()).all()
     listeners = db.query(ListenerRoute).order_by(ListenerRoute.id.asc()).all()
     certs = db.query(SSLCertificate).order_by(SSLCertificate.id.asc()).all()
+    acl_groups = db.query(IPACLGroup).order_by(IPACLGroup.id.asc()).all()
+    acl_entries = db.query(IPACLEntry).order_by(IPACLEntry.id.asc()).all()
 
     nodes_by_cluster: Dict[int, List[LBNode]] = defaultdict(list)
     for n in nodes:
@@ -163,6 +168,7 @@ def render_prometheus_metrics(db: Session) -> str:
             ({"resource": "pools"}, len(pools)),
             ({"resource": "backend_servers"}, len(servers)),
             ({"resource": "ssl_certificates"}, len(certs)),
+            ({"resource": "acl_groups"}, len(acl_groups)),
         ],
     )
 
@@ -252,6 +258,17 @@ def render_prometheus_metrics(db: Session) -> str:
     n_out_bps_s: List[Tuple[Dict[str, object], object]] = []
     n_checked_s: List[Tuple[Dict[str, object], object]] = []
     n_info_s: List[Tuple[Dict[str, object], object]] = []
+    n_cpu_s: List[Tuple[Dict[str, object], object]] = []
+    n_cpu_si_s: List[Tuple[Dict[str, object], object]] = []
+    n_mem_s: List[Tuple[Dict[str, object], object]] = []
+    n_load1_s: List[Tuple[Dict[str, object], object]] = []
+    n_tcp_est_s: List[Tuple[Dict[str, object], object]] = []
+    n_tcp_tw_s: List[Tuple[Dict[str, object], object]] = []
+    n_tcp_syn_s: List[Tuple[Dict[str, object], object]] = []
+    n_ct_used_s: List[Tuple[Dict[str, object], object]] = []
+    n_ct_max_s: List[Tuple[Dict[str, object], object]] = []
+    n_fd_used_s: List[Tuple[Dict[str, object], object]] = []
+    n_fd_lim_s: List[Tuple[Dict[str, object], object]] = []
 
     for node in nodes:
         cl = cluster_map.get(node.cluster_id)
@@ -285,6 +302,17 @@ def render_prometheus_metrics(db: Session) -> str:
         n_out_bps_s.append((lbl, round(out_m * 125000.0, 1)))
         n_checked_s.append((lbl, _to_unix_ts(node.last_checked_at)))
         n_info_s.append(({**lbl, "engine_version": clean_ver or cl.engine}, 1))
+        n_cpu_s.append((lbl, round(float(node.cpu_pct or 0.0), 1)))
+        n_cpu_si_s.append((lbl, round(float(node.cpu_si_pct or 0.0), 1)))
+        n_mem_s.append((lbl, round(float(node.mem_pct or 0.0), 1)))
+        n_load1_s.append((lbl, round(float(node.load_1m or 0.0), 2)))
+        n_tcp_est_s.append((lbl, int(node.tcp_established or 0)))
+        n_tcp_tw_s.append((lbl, int(node.tcp_time_wait or 0)))
+        n_tcp_syn_s.append((lbl, int(node.tcp_syn_recv or 0)))
+        n_ct_used_s.append((lbl, int(node.conntrack_used or 0)))
+        n_ct_max_s.append((lbl, int(node.conntrack_max or 0)))
+        n_fd_used_s.append((lbl, int(node.fd_used or 0)))
+        n_fd_lim_s.append((lbl, int(node.fd_limit or 0)))
 
     _emit_family(lines, "openlb_node_up", "gauge", "LB node overall health (1=online, 0=degraded/offline)", n_up_s)
     _emit_family(lines, "openlb_node_service_active", "gauge", "Whether underlying HAProxy/Nginx process is active on LB node", n_svc_s)
@@ -300,6 +328,17 @@ def render_prometheus_metrics(db: Session) -> str:
     _emit_family(lines, "openlb_node_outbound_bytes_per_second", "gauge", "Current outbound throughput in bytes/sec on LB node", n_out_bps_s)
     _emit_family(lines, "openlb_node_last_probe_timestamp_seconds", "gauge", "Unix timestamp of last completed probe for LB node", n_checked_s)
     _emit_family(lines, "openlb_node_info", "gauge", "LB node static info including detected engine version", n_info_s)
+    _emit_family(lines, "openlb_node_cpu_usage_percent", "gauge", "Host CPU usage percent on LB node", n_cpu_s)
+    _emit_family(lines, "openlb_node_cpu_softirq_percent", "gauge", "Host CPU softirq percent on LB node", n_cpu_si_s)
+    _emit_family(lines, "openlb_node_memory_usage_percent", "gauge", "Host memory usage percent on LB node", n_mem_s)
+    _emit_family(lines, "openlb_node_load1", "gauge", "Host 1-minute load average on LB node", n_load1_s)
+    _emit_family(lines, "openlb_node_tcp_established", "gauge", "Kernel TCP ESTABLISHED socket count on LB node", n_tcp_est_s)
+    _emit_family(lines, "openlb_node_tcp_time_wait", "gauge", "Kernel TCP TIME-WAIT socket count on LB node", n_tcp_tw_s)
+    _emit_family(lines, "openlb_node_tcp_syn_recv", "gauge", "Kernel TCP SYN-RECV socket count on LB node", n_tcp_syn_s)
+    _emit_family(lines, "openlb_node_conntrack_used", "gauge", "Linux nf_conntrack active entries on LB node", n_ct_used_s)
+    _emit_family(lines, "openlb_node_conntrack_max", "gauge", "Linux nf_conntrack table max capacity on LB node", n_ct_max_s)
+    _emit_family(lines, "openlb_node_fd_used", "gauge", "Open file descriptors used by HAProxy/Nginx processes", n_fd_used_s)
+    _emit_family(lines, "openlb_node_fd_limit", "gauge", "Max open file descriptors soft limit for HAProxy/Nginx process", n_fd_lim_s)
 
     # =========================================================================
     # 4. Listener & Port-Level Real-Time Telemetry Metrics
@@ -445,7 +484,7 @@ def render_prometheus_metrics(db: Session) -> str:
 
     _emit_family(lines, "openlb_backend_server_ready", "gauge", "Backend server desired state (1=ready, 0=drain/maint)", s_ready_s)
     _emit_family(lines, "openlb_backend_server_up", "gauge", "Backend server live probed health status (1=UP, 0=DOWN/MAINT/DRAIN)", s_up_s)
-    _emit_family(lines, "openlb_backend_server_weight", "gauge", "Configured traffic weight (0-256) of backend server", s_weight_s)
+    _emit_family(lines, "openlb_backend_server_weight", "gauge", "Configured traffic weight (0-100) of backend server", s_weight_s)
     _emit_family(lines, "openlb_backend_server_active_sessions", "gauge", "Current active sessions on backend server", s_sess_s)
     _emit_family(lines, "openlb_backend_server_check_duration_ms", "gauge", "Last health check response latency in milliseconds", s_dur_s)
     _emit_family(lines, "openlb_backend_server_is_backup", "gauge", "Whether backend server is configured as hot standby backup (1=backup)", s_bak_s)
@@ -523,6 +562,50 @@ def render_prometheus_metrics(db: Session) -> str:
         "gauge",
         "Number of enabled outbound alert notification channels",
         [({}, int(enabled_channels))],
+    )
+
+    # =========================================================================
+    # 9. IP Access Control (ACL) Policy Metrics
+    # =========================================================================
+    _emit_family(
+        lines,
+        "openlb_acl_groups_total",
+        "gauge",
+        "Total configured reusable IP access control policy groups",
+        [({}, len(acl_groups))],
+    )
+    active_acl_entries = sum(1 for e in acl_entries if is_entry_active(e, now))
+    _emit_family(
+        lines,
+        "openlb_acl_entries_active",
+        "gauge",
+        "Total currently active (enabled and non-expired) IP/CIDR ACL entries",
+        [({}, int(active_acl_entries))],
+    )
+    lr_acl_samples: List[Tuple[Dict[str, object], object]] = []
+    for lr in listeners:
+        cl = cluster_map.get(lr.cluster_id)
+        if not cl:
+            continue
+        res_acl = resolve_listener_acl(db, lr, now)
+        lr_acl_samples.append(
+            (
+                {
+                    "cluster": cl.name,
+                    "engine": cl.engine,
+                    "listener": lr.name,
+                    "port": lr.bind_port,
+                    "mode": res_acl["effective_mode"],
+                },
+                1 if res_acl["effective_mode"] != "none" else 0,
+            )
+        )
+    _emit_family(
+        lines,
+        "openlb_listener_acl_enabled",
+        "gauge",
+        "Whether listener has an active IP access control policy enabled (1=enabled, 0=none)",
+        lr_acl_samples,
     )
 
     scrape_sec = round(time.monotonic() - t0, 5)

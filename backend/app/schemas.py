@@ -11,6 +11,11 @@ class LoginRequest(BaseModel):
     password: str = Field(..., min_length=1, max_length=128)
 
 
+class ChangeOwnPasswordRequest(BaseModel):
+    old_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=4, max_length=128)
+
+
 class UserCreate(BaseModel):
     username: str = Field(..., min_length=2, max_length=64)
     display_name: str = ""
@@ -86,6 +91,7 @@ class ClusterCreate(BaseModel):
     keepalived_enabled: bool = False
     vip_address: str = ""
     vip_cidr: int = Field(default=24, ge=8, le=32)
+    vip_addresses: Optional[List[str]] = None
     vrrp_router_id: int = Field(default=51, ge=1, le=255)
     vrrp_interface: str = "eth0"
     vrrp_auth_pass: Optional[str] = None
@@ -99,6 +105,7 @@ class ClusterUpdate(BaseModel):
     keepalived_enabled: Optional[bool] = None
     vip_address: Optional[str] = None
     vip_cidr: Optional[int] = Field(default=None, ge=8, le=32)
+    vip_addresses: Optional[List[str]] = None
     vrrp_router_id: Optional[int] = Field(default=None, ge=1, le=255)
     vrrp_interface: Optional[str] = None
     vrrp_auth_pass: Optional[str] = None
@@ -177,7 +184,7 @@ class BackendServerCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=128)
     address: str = Field(..., min_length=1, max_length=255)
     port: int = Field(..., ge=1, le=65535)
-    weight: int = Field(default=100, ge=0, le=256)
+    weight: int = Field(default=100, ge=0, le=1000)
     maxconn: int = Field(default=1000, ge=0, le=1000000)
     state: str = Field(default="ready", pattern="^(ready|drain|maint)$")
     is_backup: bool = False
@@ -186,7 +193,9 @@ class BackendServerCreate(BaseModel):
 
 class BackendRuntimeAction(BaseModel):
     state: Optional[str] = Field(default=None, pattern="^(ready|drain|maint)$")
-    weight: Optional[int] = Field(default=None, ge=0, le=256)
+    weight: Optional[int] = Field(default=None, ge=0, le=1000)
+    port: Optional[int] = Field(default=None, ge=1, le=65535)
+    is_backup: Optional[bool] = None
     apply_live: bool = True
 
 
@@ -208,6 +217,12 @@ class ListenerCreate(BaseModel):
     rate_limit_rps: int = Field(default=0, ge=0, le=100000)
     ip_whitelist: str = ""
     ip_blacklist: str = ""
+    acl_mode: Optional[str] = Field(default=None, pattern="^(none|whitelist|blacklist)$")
+    acl_group_ids: List[int] = Field(default_factory=list)
+    client_ip_source: str = Field(default="socket", pattern="^(socket|xff)$")
+    trusted_proxies: str = ""
+    acl_deny_status: int = Field(default=403)
+    acl_protected_paths: str = ""
     custom_directives: str = ""
     enabled: bool = True
 
@@ -229,8 +244,75 @@ class ListenerUpdate(BaseModel):
     rate_limit_rps: Optional[int] = Field(default=None, ge=0, le=100000)
     ip_whitelist: Optional[str] = None
     ip_blacklist: Optional[str] = None
+    acl_mode: Optional[str] = Field(default=None, pattern="^(none|whitelist|blacklist)$")
+    acl_group_ids: Optional[List[int]] = None
+    client_ip_source: Optional[str] = Field(default=None, pattern="^(socket|xff)$")
+    trusted_proxies: Optional[str] = None
+    acl_deny_status: Optional[int] = None
+    acl_protected_paths: Optional[str] = None
     custom_directives: Optional[str] = None
     enabled: Optional[bool] = None
+
+
+class BatchListenersRequest(BaseModel):
+    action: str = Field(..., pattern="^(enable|disable|delete)$")
+    ids: List[int] = Field(..., min_length=1)
+
+
+class BatchPoolsDeleteRequest(BaseModel):
+    ids: List[int] = Field(..., min_length=1)
+
+
+class BatchServersActionRequest(BaseModel):
+    action: str = Field(..., pattern="^(delete|port|weight|state)$")
+    ids: List[int] = Field(..., min_length=1)
+    port: Optional[int] = Field(default=None, ge=1, le=65535)
+    weight: Optional[int] = Field(default=None, ge=0, le=1000)
+    state: Optional[str] = Field(default=None, pattern="^(ready|drain|maint)$")
+
+
+class ACLGroupCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=128)
+    description: str = Field(default="", max_length=255)
+    initial_entries_text: str = ""
+
+
+class ACLGroupUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    description: Optional[str] = Field(default=None, max_length=255)
+
+
+class ACLEntryItemInput(BaseModel):
+    cidr: str = Field(..., min_length=1, max_length=64)
+    comment: str = Field(default="", max_length=255)
+    enabled: bool = True
+    expires_at: Optional[datetime] = None
+
+
+class ACLEntryBatchRequest(BaseModel):
+    raw_text: str = ""
+    items: List[ACLEntryItemInput] = Field(default_factory=list)
+    default_comment: str = Field(default="", max_length=255)
+    expires_at: Optional[datetime] = None
+
+
+class ACLEntryUpdate(BaseModel):
+    cidr: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    comment: Optional[str] = Field(default=None, max_length=255)
+    enabled: Optional[bool] = None
+    expires_at: Optional[datetime] = None
+    clear_expires: bool = False
+
+
+class ACLEvaluateRequest(BaseModel):
+    test_ip: str = Field(..., min_length=1, max_length=64)
+    listener_id: Optional[int] = None
+    acl_mode: Optional[str] = Field(default=None, pattern="^(none|whitelist|blacklist)$")
+    acl_group_ids: List[int] = Field(default_factory=list)
+    ip_whitelist: str = ""
+    ip_blacklist: str = ""
+    request_path: str = "/"
+    acl_protected_paths: str = ""
 
 
 class CertUploadRequest(BaseModel):
@@ -239,6 +321,14 @@ class CertUploadRequest(BaseModel):
     key_pem: str = Field(..., min_length=20)
     chain_pem: str = ""
     auto_renew: bool = False
+
+
+class CertUpdateRequest(BaseModel):
+    cert_pem: str = Field(..., min_length=20)
+    key_pem: str = Field(..., min_length=20)
+    chain_pem: str = ""
+    auto_renew: Optional[bool] = None
+    auto_sync: bool = True
 
 
 class CertSelfSignedRequest(BaseModel):
@@ -277,3 +367,39 @@ class NotifyChannelCreate(BaseModel):
     on_drift: bool = True
     on_failover: bool = True
     on_publish_fail: bool = True
+
+
+class NotifyChannelUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    channel_type: Optional[str] = Field(default=None, pattern="^(wecom|dingtalk|feishu|webhook)$")
+    webhook_url: Optional[str] = Field(default=None, min_length=8, max_length=1024)
+    enabled: Optional[bool] = None
+    on_drift: Optional[bool] = None
+    on_failover: Optional[bool] = None
+    on_publish_fail: Optional[bool] = None
+
+
+class AlertRuleCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=128)
+    metric_key: str = Field(
+        ...,
+        pattern="^(node_offline|backend_unhealthy|config_drift|cpu_pct|mem_pct|conntrack_pct|fd_pct|err_5xx|rtime_ms|cert_expire_days)$",
+    )
+    operator: str = Field(default=">=", pattern="^(>=|>|<=|<|==)$")
+    threshold: float = Field(default=80.0, ge=0.0, le=1000000.0)
+    severity: str = Field(default="warning", pattern="^(critical|warning|info)$")
+    cluster_id: Optional[int] = None
+    cooldown_minutes: int = Field(default=10, ge=1, le=1440)
+    notify_enabled: bool = True
+    enabled: bool = True
+
+
+class AlertRuleUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    operator: Optional[str] = Field(default=None, pattern="^(>=|>|<=|<|==)$")
+    threshold: Optional[float] = Field(default=None, ge=0.0, le=1000000.0)
+    severity: Optional[str] = Field(default=None, pattern="^(critical|warning|info)$")
+    cluster_id: Optional[int] = None
+    cooldown_minutes: Optional[int] = Field(default=None, ge=1, le=1440)
+    notify_enabled: Optional[bool] = None
+    enabled: Optional[bool] = None

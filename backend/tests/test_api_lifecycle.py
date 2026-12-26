@@ -234,14 +234,16 @@ def test_dual_engine_lifecycle_and_rbac(client: TestClient, admin_headers: dict)
     duty_clusters = client.get("/api/clusters", headers=duty_hdr).json()
     assert [c["id"] for c in duty_clusters] == [cl_id]
 
-    # Permitted: live weight adjustment on scoped cluster's backend server
+    # Permitted: live weight, port, and active/backup role adjustment on scoped cluster's backend server
     rt_ok = client.post(
         f"/api/routing/servers/{srv_id}/runtime",
         headers=duty_hdr,
-        json={"state": "ready", "weight": 80, "apply_live": False},
+        json={"state": "ready", "weight": 80, "port": 8081, "is_backup": True, "apply_live": False},
     )
     assert rt_ok.status_code == 200
     assert rt_ok.json()["weight"] == 80
+    assert rt_ok.json()["port"] == 8081
+    assert rt_ok.json()["is_backup"] is True
 
     # Denied by RBAC: cannot delete cluster, delete listener, view credentials, or manage users
     assert client.delete(f"/api/clusters/{cl_id}", headers=duty_hdr).status_code == 403

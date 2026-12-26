@@ -132,7 +132,7 @@ export const DashboardPage: React.FC = () => {
               label="后端成员就绪率"
               numerator={c?.ready_servers ?? 0}
               denominator={c?.total_servers ?? 0}
-              subText={`排空 ${c?.drained_servers ?? 0} / 维护 ${c?.maint_servers ?? 0}`}
+              subText={`权重归零 ${c?.drained_servers ?? 0} / 暂停转发 ${c?.maint_servers ?? 0}`}
               barColor="#00a854"
             />
             <MeterBar

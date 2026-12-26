@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 from typing import Callable, Dict, List, Optional, Set
@@ -46,9 +47,16 @@ PERMISSION_CATALOG: List[Dict] = [
         "group": "后端服务器组与流量调度",
         "items": [
             {"code": "pool:view", "label": "查看后端服务器组与成员健康状态"},
-            {"code": "pool:traffic", "label": "实时流量调度（上线 / 平滑排空 / 摘流 / 调整权重）"},
+            {"code": "pool:traffic", "label": "实时流量调度（启用 / 优雅下线 / 停用 / 调整权重）"},
             {"code": "pool:member", "label": "添加与移除后端业务服务器"},
             {"code": "pool:manage", "label": "新建、修改健康检查策略与删除服务器组"},
+        ],
+    },
+    {
+        "group": "访问控制（IP 白名单）",
+        "items": [
+            {"code": "acl:view", "label": "查看 IP 访问控制策略组与命中模拟检测"},
+            {"code": "acl:manage", "label": "新建、修改、删除 IP 访问控制策略组并联动下发"},
         ],
     },
     {
@@ -96,13 +104,15 @@ BUILTIN_ROLES: List[Dict] = [
     {
         "code": "sre_ops",
         "name": "应用运维工程师",
-        "description": "负责业务监听配置、后端扩缩容、流量摘流与 SSL 证书管理（无权删除实例或触碰主机 SSH 凭据）",
+        "description": "负责业务监听配置、后端扩缩容、节点上下线与 SSL 证书管理（无权删除实例或触碰主机 SSH 凭据）",
         "permissions": [
             "monitor:view",
             "lb:view",
             "listener:view",
             "listener:write",
             "listener:delete",
+            "acl:view",
+            "acl:manage",
             "pool:view",
             "pool:traffic",
             "pool:member",
@@ -115,11 +125,12 @@ BUILTIN_ROLES: List[Dict] = [
     {
         "code": "traffic_duty",
         "name": "发布值班员（流量调度）",
-        "description": "发版窗口专用最小权限：仅允许对授权实例执行后端节点上线、平滑排空、摘流与权重调整",
+        "description": "发版窗口专用最小权限：仅允许对授权实例执行后端服务器启用、优雅下线、停用与权重调整",
         "permissions": [
             "monitor:view",
             "lb:view",
             "listener:view",
+            "acl:view",
             "pool:view",
             "pool:traffic",
         ],
@@ -132,6 +143,8 @@ BUILTIN_ROLES: List[Dict] = [
             "monitor:view",
             "lb:view",
             "listener:view",
+            "acl:view",
+            "acl:manage",
             "cert:view",
             "cert:manage",
             "audit:view",
@@ -145,6 +158,7 @@ BUILTIN_ROLES: List[Dict] = [
             "monitor:view",
             "lb:view",
             "listener:view",
+            "acl:view",
             "pool:view",
             "cert:view",
             "audit:view",
@@ -270,12 +284,17 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 
+def _password_version(password_hash: str) -> str:
+    return hashlib.sha256((password_hash or "").encode("utf-8")).hexdigest()[:12]
+
+
 def create_access_token(user: User) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user.id),
         "username": user.username,
         "role": normalize_role_code(user.role),
+        "pver": _password_version(user.password_hash),
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=settings.jwt_expire_minutes)).timestamp()),
     }
@@ -291,14 +310,49 @@ def decode_access_token(token: str) -> dict:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效的身份凭证")
 
 
+def _is_trusted_proxy_ip(host: str) -> bool:
+    if not host:
+        return False
+    if host in settings.trusted_proxies or "*" in settings.trusted_proxies:
+        return True
+    try:
+        ip_obj = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    for raw in settings.trusted_proxies:
+        try:
+            net = ipaddress.ip_network(raw, strict=False)
+            if ip_obj.version == net.version and ip_obj in net:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def get_client_ip(request: Request) -> str:
-    xff = request.headers.get("X-Forwarded-For")
-    if xff:
-        return xff.split(",")[0].strip()
-    xri = request.headers.get("X-Real-IP")
-    if xri:
-        return xri.strip()
-    return request.client.host if request.client else ""
+    peer = request.client.host if request.client else ""
+    if _is_trusted_proxy_ip(peer):
+        xff = request.headers.get("X-Forwarded-For")
+        if xff:
+            return xff.split(",")[0].strip()
+        xri = request.headers.get("X-Real-IP")
+        if xri:
+            return xri.strip()
+    return peer
+
+
+def verify_metrics_access(request: Request) -> None:
+    """Enforce Bearer token auth on /metrics when METRICS_TOKEN is configured."""
+    expected = settings.metrics_token
+    if not expected:
+        return
+    auth_hdr = request.headers.get("Authorization", "")
+    token = auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else ""
+    if not token or not hmac.compare_digest(token, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Metrics scrape authentication required",
+        )
 
 
 def get_current_user(
@@ -313,6 +367,9 @@ def get_current_user(
     user = db.get(User, int(payload["sub"]))
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="账号不存在或已禁用")
+    tok_pver = payload.get("pver")
+    if tok_pver and tok_pver != _password_version(user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="密码已变更，请重新登录")
     return user
 
 

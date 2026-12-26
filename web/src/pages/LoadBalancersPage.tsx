@@ -1,13 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import {
-  CloudDownloadOutlined,
-  DownOutlined,
-  PlusOutlined,
-  RadarChartOutlined,
-  ReloadOutlined,
-  SearchOutlined
-} from '@ant-design/icons'
+import { DownOutlined } from '@ant-design/icons'
 import {
   App as AntdApp,
   Button,
@@ -15,148 +8,172 @@ import {
   Dropdown,
   Form,
   Input,
+  InputNumber,
   Modal,
   Select,
-  Space,
-  Spin
+  Switch,
+  Table
 } from 'antd'
 import type { MenuProps } from 'antd'
 import { api } from '../api/client'
-import { SoftTag } from '../components/skyline/CloudBadges'
-import { SkylineStatus } from '../components/skyline/SkylineStatus'
+import {
+  XConsoleFootbar,
+  XConsolePageHeader,
+  XConsoleSearchGroup,
+  XConsoleStatus,
+  XConsoleUtilityButtons,
+  exportRowsToCsv,
+  formatClusterCode
+} from '../components/xconsole/XConsoleWidgets'
 import { useAuth } from '../context/AuthContext'
 import { useCluster } from '../context/ClusterContext'
-import type { InstanceMetricBrief, LBClusterItem, PortMetricsResponse } from '../types'
+import type { LBClusterItem, PortMetricsResponse } from '../types'
 
 export const LoadBalancersPage: React.FC = () => {
   const { message, modal } = AntdApp.useApp()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { hasPerm } = useAuth()
+  const { clusters, refreshClusters, loading } = useCluster()
+
   const canCreateLB = hasPerm('lb:create')
   const canDeleteLB = hasPerm('lb:delete')
   const canManageNode = hasPerm('node:manage')
 
-  const {
-    allClusters,
-    clusters,
-    groups,
-    groupFilter,
-    setGroupFilter,
-    loading,
-    refreshClusters
-  } = useCluster()
+  const [engineFilter, setEngineFilter] = useState<'all' | 'haproxy' | 'nginx'>('all')
+  const [searchField, setSearchField] = useState<string>('all')
+  const [keyword, setKeyword] = useState('')
+  const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([])
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
 
-  const [engineTab, setEngineTab] = useState<'all' | 'haproxy' | 'nginx'>('all')
-  const [searchKeyword, setSearchKeyword] = useState('')
   const [probingId, setProbingId] = useState<number | null>(null)
-  const [batchProbing, setBatchProbing] = useState(false)
-  const [instMetrics, setInstMetrics] = useState<Record<string, InstanceMetricBrief>>({})
+  const [batchBusy, setBatchBusy] = useState(false)
+  const [metricsData, setMetricsData] = useState<PortMetricsResponse | null>(null)
 
   const [createOpen, setCreateOpen] = useState(false)
-  const [createForm] = Form.useForm()
   const [creating, setCreating] = useState(false)
+  const [createForm] = Form.useForm()
 
   const [editCluster, setEditCluster] = useState<LBClusterItem | null>(null)
+  const [editSaving, setEditSaving] = useState(false)
   const [editForm] = Form.useForm()
+  const watchEditKa = Form.useWatch('keepalived_enabled', editForm) ?? false
 
-  const loadInstanceMetrics = async () => {
+  const loadInstanceMetrics = useCallback(async () => {
     try {
-      const res = await api.get<PortMetricsResponse>('/metrics/ports', { params: { range: '1h' } })
-      setInstMetrics(res.data.instances || {})
+      const res = await api.get<PortMetricsResponse>('/metrics/ports', {
+        params: { range: '1h' }
+      })
+      setMetricsData(res.data)
     } catch {
-      // ignore transient telemetry load errors
+      // ignore telemetry error
     }
-  }
+  }, [])
 
   useEffect(() => {
     loadInstanceMetrics()
-  }, [allClusters.length])
+  }, [loadInstanceMetrics])
 
   useEffect(() => {
     if (searchParams.get('create') === '1' && canCreateLB) {
       createForm.resetFields()
       setCreateOpen(true)
-      setSearchParams({}, { replace: true })
+      const next = new URLSearchParams(searchParams)
+      next.delete('create')
+      setSearchParams(next, { replace: true })
     }
   }, [searchParams, canCreateLB, createForm, setSearchParams])
-
-  const lbStats = useMemo(() => {
-    const total = clusters.length
-    const hapCount = clusters.filter((c) => c.engine === 'haproxy').length
-    const ngxCount = clusters.filter((c) => c.engine === 'nginx').length
-    const totalNodes = clusters.reduce((s, c) => s + c.node_count, 0)
-    const onlineNodes = clusters.reduce((s, c) => s + c.online_node_count, 0)
-    const totalListeners = clusters.reduce((s, c) => s + c.listener_count, 0)
-    const totalPools = clusters.reduce((s, c) => s + c.pool_count, 0)
-    const failoverCount = clusters.filter((c) => c.vip_failover_active).length
-    let totalIn = 0
-    let totalOut = 0
-    let totalConns = 0
-    clusters.forEach((c) => {
-      const m = instMetrics[String(c.id)]
-      if (m) {
-        totalIn += m.in_mbps || 0
-        totalOut += m.out_mbps || 0
-        totalConns += m.active_conns || 0
-      } else {
-        totalConns += c.nodes.reduce((s, n) => s + (n.active_conns || 0), 0)
-      }
-    })
-    return {
-      total,
-      hapCount,
-      ngxCount,
-      totalNodes,
-      onlineNodes,
-      totalListeners,
-      totalPools,
-      failoverCount,
-      totalIn,
-      totalOut,
-      totalConns
-    }
-  }, [clusters, instMetrics])
-
-  const filteredClusters = useMemo(() => {
-    const kw = searchKeyword.trim().toLowerCase()
-    return clusters.filter((cl) => {
-      if (engineTab !== 'all' && cl.engine !== engineTab) return false
-      if (!kw) return true
-      return (
-        cl.name.toLowerCase().includes(kw) ||
-        (cl.vip_address || '').toLowerCase().includes(kw) ||
-        (cl.environment || '').toLowerCase().includes(kw) ||
-        (cl.detected_engine_version || '').toLowerCase().includes(kw) ||
-        cl.engine.toLowerCase().includes(kw)
-      )
-    })
-  }, [clusters, engineTab, searchKeyword])
 
   const handleRefreshAll = async () => {
     await Promise.all([refreshClusters(), loadInstanceMetrics()])
   }
 
+  const getClusterVips = (cl: LBClusterItem): string[] => {
+    if (cl.keepalived_enabled) {
+      if (cl.vip_addresses && cl.vip_addresses.length > 0) return cl.vip_addresses
+      if (cl.vip_address) return [`${cl.vip_address}/${cl.vip_cidr}`]
+    }
+    return []
+  }
+
+  const filteredClusters = useMemo(() => {
+    const kw = keyword.trim().toLowerCase()
+    return clusters.filter((c) => {
+      if (engineFilter !== 'all' && c.engine !== engineFilter) return false
+      if (!kw) return true
+      const code = formatClusterCode(c.engine, c.id).toLowerCase()
+      const vips = getClusterVips(c).join(' ').toLowerCase()
+      const nodeIps = c.nodes.map((n) => `${n.name} ${n.address}`).join(' ').toLowerCase()
+      if (searchField === 'name') return c.name.toLowerCase().includes(kw) || code.includes(kw)
+      if (searchField === 'vip') return vips.includes(kw)
+      if (searchField === 'node') return nodeIps.includes(kw)
+      return (
+        c.name.toLowerCase().includes(kw) ||
+        code.includes(kw) ||
+        vips.includes(kw) ||
+        nodeIps.includes(kw) ||
+        (c.environment || '').toLowerCase().includes(kw)
+      )
+    })
+  }, [clusters, engineFilter, searchField, keyword])
+
+  const pagedClusters = useMemo(() => {
+    const safePage = Math.min(page, Math.max(1, Math.ceil(filteredClusters.length / pageSize)))
+    const start = (safePage - 1) * pageSize
+    return filteredClusters.slice(start, start + pageSize)
+  }, [filteredClusters, page, pageSize])
+
+  useEffect(() => {
+    const validIds = new Set(filteredClusters.map((c) => c.id))
+    setSelectedRowKeys((prev) => prev.filter((k) => validIds.has(Number(k))))
+  }, [filteredClusters])
+
   const handleProbe = async (id: number) => {
     setProbingId(id)
     try {
       await api.post(`/clusters/${id}/probe`)
-      message.success('巡检完成')
+      message.success('实例巡检完成')
       await handleRefreshAll()
     } finally {
       setProbingId(null)
     }
   }
 
-  const handleBatchProbe = async () => {
-    if (filteredClusters.length === 0) return
-    setBatchProbing(true)
+  const handleSyncRemote = async (cl: LBClusterItem) => {
+    setProbingId(cl.id)
     try {
-      await Promise.all(filteredClusters.map((c) => api.post(`/clusters/${c.id}/probe`)))
-      message.success(`已完成 ${filteredClusters.length} 个实例巡检`)
+      const res = await api.post<{
+        vip_address: string
+        created_pools: number
+        created_listeners: number
+      }>(`/clusters/${cl.id}/sync-remote`)
+      const d = res.data
+      message.success(
+        `同步完成：VIP ${d.vip_address || '-'}，新增 ${d.created_listeners} 监听 / ${d.created_pools} 服务器组`
+      )
       await handleRefreshAll()
     } finally {
-      setBatchProbing(false)
+      setProbingId(null)
+    }
+  }
+
+  const handleBatchAction = async (kind: 'probe' | 'sync', targetIds?: number[]) => {
+    const ids = targetIds || selectedRowKeys.map((k) => Number(k))
+    if (ids.length === 0) return
+    setBatchBusy(true)
+    try {
+      if (kind === 'probe') {
+        await Promise.all(ids.map((id) => api.post(`/clusters/${id}/probe`)))
+        message.success(`已完成 ${ids.length} 个实例巡检`)
+      } else {
+        await Promise.all(ids.map((id) => api.post(`/clusters/${id}/sync-remote`)))
+        message.success(`已完成 ${ids.length} 个实例配置同步`)
+      }
+      setSelectedRowKeys([])
+      await handleRefreshAll()
+    } finally {
+      setBatchBusy(false)
     }
   }
 
@@ -169,6 +186,7 @@ export const LoadBalancersPage: React.FC = () => {
       onOk: async () => {
         await api.delete(`/clusters/${cl.id}`)
         message.success('实例已删除')
+        setSelectedRowKeys((prev) => prev.filter((k) => Number(k) !== cl.id))
         await handleRefreshAll()
       }
     })
@@ -194,51 +212,66 @@ export const LoadBalancersPage: React.FC = () => {
 
   const handleEditFinish = async (values: any) => {
     if (!editCluster) return
-    await api.put(`/clusters/${editCluster.id}`, {
-      ...values,
-      environment: (values.environment || '').trim()
-    })
-    message.success('已保存')
-    setEditCluster(null)
-    await handleRefreshAll()
-  }
-
-  const handleSyncRemote = async (cl: LBClusterItem) => {
-    setProbingId(cl.id)
+    setEditSaving(true)
     try {
-      const res = await api.post<{
-        synced_from: string
-        vip_address: string
-        created_pools: number
-        created_listeners: number
-      }>(`/clusters/${cl.id}/sync-remote`)
-      const d = res.data
-      message.success(
-        `同步完成：VIP ${d.vip_address || '-'}，新增 ${d.created_listeners} 监听 / ${d.created_pools} 后端组`
-      )
+      const rawVipsText = String(values.vip_addresses_text || '').trim()
+      const vipList = rawVipsText
+        ? rawVipsText
+            .split(/[\s,;，；]+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : []
+      const payload: Record<string, any> = {
+        name: (values.name || '').trim(),
+        environment: (values.environment || '').trim(),
+        description: values.description || '',
+        keepalived_enabled: Boolean(values.keepalived_enabled),
+        vip_addresses: vipList,
+        vrrp_router_id: values.vrrp_router_id,
+        vrrp_interface: (values.vrrp_interface || 'eth0').trim()
+      }
+      if (values.vrrp_auth_pass && String(values.vrrp_auth_pass).trim()) {
+        payload.vrrp_auth_pass = String(values.vrrp_auth_pass).trim()
+      }
+      const res = await api.put(`/clusters/${editCluster.id}`, payload)
+      const ar = res.data?.apply_result
+      if (ar && ar.applied === false && ar.status !== 'no_nodes') {
+        message.warning(ar.message || '实例信息已保存，但底层配置同步失败')
+      } else {
+        message.success(ar?.message || '实例信息已保存并同步生效')
+      }
+      setEditCluster(null)
       await handleRefreshAll()
     } finally {
-      setProbingId(null)
+      setEditSaving(false)
     }
   }
 
+  const handleExportCsv = () => {
+    exportRowsToCsv(
+      'openlb_instances',
+      ['实例ID', '实例名称', '引擎版本', 'VIP列表', '集群节点', '高可用模式', '监听数', '服务器组数', '状态'],
+      filteredClusters.map((c) => [
+        formatClusterCode(c.engine, c.id),
+        c.name,
+        c.detected_engine_version || c.engine.toUpperCase(),
+        getClusterVips(c).join('; ') || '-',
+        c.nodes
+          .map((n) => `${n.address}(${c.keepalived_enabled ? (n.vip_holder ? '主' : '备') : '独立'})`)
+          .join('; ') || '-',
+        c.keepalived_enabled ? `Keepalived (VRID ${c.vrrp_router_id})` : '单机/独立',
+        c.listener_count,
+        c.pool_count,
+        c.node_count > 0 && c.online_node_count === c.node_count ? '运行中' : '节点异常'
+      ])
+    )
+  }
+
   const buildMoreMenu = (cl: LBClusterItem): MenuProps['items'] => [
-    {
-      key: 'nodes',
-      label: '节点管理',
-      onClick: () => navigate(`/load-balancers/${cl.id}?tab=nodes`)
-    },
     ...(canManageNode
       ? [
           {
-            key: 'sync_remote',
-            icon: <CloudDownloadOutlined />,
-            label: '同步节点存量配置',
-            onClick: () => handleSyncRemote(cl)
-          },
-          {
             key: 'probe',
-            icon: <RadarChartOutlined />,
             label: probingId === cl.id ? '巡检中...' : '立即巡检',
             onClick: () => handleProbe(cl.id)
           }
@@ -248,13 +281,20 @@ export const LoadBalancersPage: React.FC = () => {
       ? [
           {
             key: 'edit',
-            label: '编辑实例',
+            label: '编辑实例与高可用',
             onClick: () => {
+              const vips = getClusterVips(cl)
               setEditCluster(cl)
+              editForm.resetFields()
               editForm.setFieldsValue({
                 name: cl.name,
                 environment: cl.environment,
-                description: cl.description
+                description: cl.description,
+                keepalived_enabled: cl.keepalived_enabled,
+                vip_addresses_text: vips.join('\n'),
+                vrrp_router_id: cl.vrrp_router_id || 51,
+                vrrp_interface: cl.vrrp_interface || 'eth0',
+                vrrp_auth_pass: ''
               })
             }
           }
@@ -262,15 +302,19 @@ export const LoadBalancersPage: React.FC = () => {
       : []),
     {
       key: 'topology',
-      label: '流量拓扑',
+      label: '查看流量拓扑',
       onClick: () => navigate(`/load-balancers/${cl.id}?tab=topology`)
+    },
+    {
+      key: 'releases',
+      label: '配置文件比对',
+      onClick: () => navigate(`/load-balancers/${cl.id}?tab=releases`)
     },
     ...(canDeleteLB
       ? [
           { type: 'divider' as const },
           {
             key: 'delete',
-            danger: true,
             label: '删除实例',
             onClick: () => handleDelete(cl)
           }
@@ -278,339 +322,311 @@ export const LoadBalancersPage: React.FC = () => {
       : [])
   ]
 
+  const pageIds = pagedClusters.map((c) => c.id)
+  const allChecked = pageIds.length > 0 && pageIds.every((id) => selectedRowKeys.includes(id))
+  const indeterminate =
+    !allChecked && pageIds.some((id) => selectedRowKeys.includes(id))
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-baseline gap-3">
-          <h1 className="pc-page-title">负载均衡实例</h1>
-          {allClusters.length > 0 && (
-            <span className="text-[12.5px] pc-text-muted">
-              共 <strong className="mono-num pc-text">{lbStats.total}</strong> 实例 · 节点{' '}
-              <strong className="mono-num pc-text-success">
-                {lbStats.onlineNodes}/{lbStats.totalNodes}
-              </strong>{' '}
-              在线 · <strong className="mono-num pc-text">{lbStats.totalListeners}</strong> 监听 /{' '}
-              <strong className="mono-num pc-text">{lbStats.totalPools}</strong> 后端组 · 吞吐{' '}
-              <strong className="mono-num pc-text">
-                {(lbStats.totalIn + lbStats.totalOut).toFixed(1)} Mbps
-              </strong>{' '}
-              (<span className="mono-num">{lbStats.totalConns}</span> 连接)
-            </span>
-          )}
-        </div>
-        <Space size={8}>
-          {canManageNode && allClusters.length > 0 && (
-            <Button
-              className="sky-btn-outline"
-              icon={<RadarChartOutlined />}
-              loading={batchProbing}
-              onClick={handleBatchProbe}
-            >
-              全部巡检
-            </Button>
-          )}
+    <div>
+      <XConsolePageHeader crumb="实例" title="实例" />
+
+      {/* Left-Aligned XConsole Toolbar */}
+      <div className="xc-toolbar">
+        <div className="xc-toolbar-left">
           {canCreateLB && (
             <Button
               type="primary"
-              icon={<PlusOutlined />}
               onClick={() => {
                 createForm.resetFields()
                 setCreateOpen(true)
               }}
             >
-              新建实例
+              创建实例
             </Button>
           )}
-        </Space>
+
+          <XConsoleSearchGroup
+            fields={[
+              { value: 'all', label: '模糊搜索' },
+              { value: 'name', label: '实例名称' },
+              { value: 'vip', label: '虚拟IP' },
+              { value: 'node', label: '节点IP' }
+            ]}
+            fieldValue={searchField}
+            onFieldChange={setSearchField}
+            value={keyword}
+            onChange={(v) => {
+              setKeyword(v)
+              setPage(1)
+            }}
+          />
+
+          <Select
+            value={engineFilter}
+            onChange={(v) => {
+              setEngineFilter(v)
+              setPage(1)
+            }}
+            style={{ width: 132 }}
+            options={[
+              { value: 'all', label: '引擎类型: 全部' },
+              { value: 'haproxy', label: 'HAProxy' },
+              { value: 'nginx', label: 'Nginx' }
+            ]}
+          />
+        </div>
+
+        <XConsoleUtilityButtons
+          onRefresh={handleRefreshAll}
+          refreshing={loading}
+          onExport={handleExportCsv}
+          extra={
+            canManageNode &&
+            filteredClusters.length > 0 && (
+              <Button
+                loading={batchBusy}
+                onClick={() => handleBatchAction('probe', filteredClusters.map((c) => c.id))}
+              >
+                全量巡检
+              </Button>
+            )
+          }
+        />
       </div>
 
-      {loading && allClusters.length === 0 ? (
-        <div className="flex min-h-[240px] items-center justify-center">
-          <Spin />
-        </div>
-      ) : allClusters.length === 0 ? (
-        <div className="sky-panel flex flex-col items-center justify-center px-6 py-24 text-center">
-          <div className="mb-4 text-[15px] font-semibold pc-text">暂无负载均衡实例</div>
-          {canCreateLB && (
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => {
-                createForm.resetFields()
-                setCreateOpen(true)
-              }}
-            >
-              新建实例
-            </Button>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-3.5">
-          {/* Filter Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="alb-seg-group">
-                <button
-                  type="button"
-                  className={`alb-seg-btn ${engineTab === 'all' ? 'active' : ''}`}
-                  onClick={() => setEngineTab('all')}
+      {/* Pure XConsole Flat Instances Table */}
+      <Table<LBClusterItem>
+        rowKey="id"
+        loading={loading}
+        pagination={false}
+        rowSelection={{
+          selectedRowKeys,
+          onChange: (keys) => setSelectedRowKeys(keys)
+        }}
+        dataSource={pagedClusters}
+        columns={[
+          {
+            title: '实例ID/名称',
+            render: (_, cl) => (
+              <div>
+                <Link
+                  to={`/load-balancers/${cl.id}`}
+                  className="xc-link mono-num whitespace-nowrap"
                 >
-                  全部 ({lbStats.total})
-                </button>
-                <button
-                  type="button"
-                  className={`alb-seg-btn ${engineTab === 'haproxy' ? 'active' : ''}`}
-                  onClick={() => setEngineTab('haproxy')}
-                >
-                  HAProxy ({lbStats.hapCount})
-                </button>
-                <button
-                  type="button"
-                  className={`alb-seg-btn ${engineTab === 'nginx' ? 'active' : ''}`}
-                  onClick={() => setEngineTab('nginx')}
-                >
-                  Nginx ({lbStats.ngxCount})
-                </button>
+                  {formatClusterCode(cl.engine, cl.id)}
+                </Link>
+                <div className="xc-cell-sub whitespace-nowrap">
+                  {cl.name}
+                  {cl.environment ? ` (${cl.environment})` : ''}
+                </div>
               </div>
-
-              {groups.length > 0 && (
-                <Select
-                  size="middle"
-                  style={{ minWidth: 128 }}
-                  value={groupFilter}
-                  onChange={(val) => setGroupFilter(val)}
-                  options={[
-                    { value: 'all', label: '全部分组' },
-                    ...groups.map((g) => ({ value: g, label: g }))
-                  ]}
-                />
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Input
-                size="middle"
-                style={{ width: 200 }}
-                prefix={<SearchOutlined className="pc-text-muted" />}
-                value={searchKeyword}
-                onChange={(e) => setSearchKeyword(e.target.value)}
-                allowClear
-              />
-              <Button
-                size="middle"
-                icon={<ReloadOutlined spin={loading} />}
-                onClick={handleRefreshAll}
-                title="刷新"
-              />
-            </div>
-          </div>
-
-          {/* Precision Cloud HA Cluster Cards */}
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-            {filteredClusters.map((cl) => {
-              const m = instMetrics[String(cl.id)]
-              const inM = m ? m.in_mbps : 0
-              const outM = m ? m.out_mbps : 0
-              const qps = m ? m.qps : 0
+            )
+          },
+          {
+            title: '引擎版本',
+            render: (_, cl) => (
+              <span className="whitespace-nowrap">
+                {cl.detected_engine_version || (cl.engine === 'haproxy' ? 'HAProxy' : 'Nginx')}
+              </span>
+            )
+          },
+          {
+            title: '虚拟服务地址 (VIP)',
+            render: (_, cl) => {
+              const vips = getClusterVips(cl)
+              if (vips.length === 0) {
+                return (
+                  <span className="mono-num whitespace-nowrap">
+                    {cl.nodes[0]?.address ? `${cl.nodes[0].address} (直连)` : '-'}
+                  </span>
+                )
+              }
+              return (
+                <div className="space-y-0.5 mono-num">
+                  {vips.map((v) => (
+                    <div key={v} className="whitespace-nowrap">
+                      {v} (私)
+                    </div>
+                  ))}
+                </div>
+              )
+            }
+          },
+          {
+            title: '集群节点',
+            render: (_, cl) => {
+              if (cl.nodes.length === 0) {
+                return <span style={{ color: 'var(--pc-text-muted)' }}>未接入节点</span>
+              }
+              return (
+                <div className="space-y-0.5 mono-num">
+                  {cl.nodes.map((n) => {
+                    const roleText = cl.keepalived_enabled
+                      ? n.vip_holder
+                        ? '主'
+                        : '备'
+                      : '独立'
+                    return (
+                      <div key={n.id} className="whitespace-nowrap">
+                        {n.address} ({roleText}
+                        {n.status !== 'online' ? '·离线' : ''})
+                      </div>
+                    )
+                  })}
+                </div>
+              )
+            }
+          },
+          {
+            title: '高可用',
+            render: (_, cl) =>
+              cl.keepalived_enabled ? (
+                <div className="whitespace-nowrap">
+                  <div>Keepalived</div>
+                  <div className="xc-cell-sub mono-num">VRID {cl.vrrp_router_id}</div>
+                </div>
+              ) : (
+                <span className="whitespace-nowrap">单机模式</span>
+              )
+          },
+          {
+            title: '状态',
+            render: (_, cl) => {
+              if (cl.node_count === 0) return <XConsoleStatus kind="off" text="待接入" />
+              if (cl.online_node_count === cl.node_count) {
+                return <XConsoleStatus kind="ok" text="运行中" />
+              }
+              if (cl.online_node_count > 0) {
+                return (
+                  <XConsoleStatus
+                    kind="warn"
+                    text={`异常 (${cl.online_node_count}/${cl.node_count})`}
+                  />
+                )
+              }
+              return <XConsoleStatus kind="err" text="离线" />
+            }
+          },
+          {
+            title: '监听',
+            render: (_, cl) => (
+              <Link to={`/load-balancers/${cl.id}?tab=listeners`} className="xc-link mono-num">
+                {cl.listener_count}
+              </Link>
+            )
+          },
+          {
+            title: '服务器组',
+            render: (_, cl) => (
+              <Link to={`/load-balancers/${cl.id}?tab=pools`} className="xc-link mono-num">
+                {cl.pool_count}
+              </Link>
+            )
+          },
+          {
+            title: '连接 / 带宽',
+            render: (_, cl) => {
+              const m = metricsData?.instances?.[String(cl.id)]
+              const bw = m ? m.in_mbps + m.out_mbps : 0
               const conns = m
                 ? m.active_conns
                 : cl.nodes.reduce((s, n) => s + (n.active_conns || 0), 0)
-              const allOnline = cl.node_count > 0 && cl.online_node_count === cl.node_count
-
               return (
-                <div key={cl.id} className="pc-cluster-card flex flex-col justify-between gap-4">
-                  {/* Top Row: Name + Engine + VIP + Status */}
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Link
-                          to={`/load-balancers/${cl.id}?tab=listeners`}
-                          className="text-[16px] font-bold pc-text hover:underline"
-                        >
-                          {cl.name}
-                        </Link>
-                        <SoftTag
-                          tone={cl.engine === 'nginx' ? 'green' : 'blue'}
-                          className="mono-num"
-                        >
-                          {cl.detected_engine_version ||
-                            (cl.engine === 'haproxy' ? 'HAProxy' : 'Nginx')}
-                        </SoftTag>
-                        {cl.environment && <SoftTag tone="slate">{cl.environment}</SoftTag>}
-                        {cl.vip_failover_active && <SoftTag tone="amber">备机接管</SoftTag>}
-                      </div>
-
-                      <div className="mono-num mt-1.5 flex flex-wrap items-center gap-3 text-[12.5px] pc-text-muted">
-                        {cl.keepalived_enabled && cl.vip_address ? (
-                          <>
-                            <span>
-                              VIP{' '}
-                              <strong className="pc-text">
-                                {cl.vip_address}/{cl.vip_cidr}
-                              </strong>
-                            </span>
-                            <span>VRID {cl.vrrp_router_id}</span>
-                          </>
-                        ) : cl.nodes.length > 0 ? (
-                          <span>
-                            入口 <strong className="pc-text">{cl.nodes[0].address}</strong>
-                          </span>
-                        ) : (
-                          <span>待接入节点</span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2.5">
-                      <SkylineStatus
-                        status={cl.node_count === 0 ? 'unknown' : allOnline ? 'online' : 'offline'}
-                        text={
-                          cl.node_count === 0
-                            ? '待接入'
-                            : `${cl.online_node_count}/${cl.node_count} 在线`
-                        }
-                      />
-                    </div>
-                  </div>
-
-                  {/* Active / Standby Node Tiles */}
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {cl.nodes.length === 0 ? (
-                      <div className="pc-node-tile sm:col-span-2">
-                        <span className="text-[12.5px] pc-text-muted">暂无计算节点</span>
-                        <Button
-                          size="small"
-                          type="link"
-                          style={{ padding: 0 }}
-                          onClick={() => navigate(`/load-balancers/${cl.id}?tab=nodes`)}
-                        >
-                          接入节点
-                        </Button>
-                      </div>
-                    ) : (
-                      cl.nodes.map((node) => (
-                        <div
-                          key={node.id}
-                          className={`pc-node-tile ${node.vip_holder ? 'is-vip' : ''}`}
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`alb-dot ${
-                                  node.status === 'online' ? 'alb-dot-green' : 'alb-dot-red'
-                                }`}
-                              />
-                              <span className="mono-num truncate text-[13px] font-semibold pc-text">
-                                {node.name}
-                              </span>
-                              {cl.keepalived_enabled && cl.vip_address ? (
-                                node.vip_holder ? (
-                                  <SoftTag tone="blue">主节点</SoftTag>
-                                ) : node.role === 'master' ? (
-                                  <SoftTag tone="amber">未挂载</SoftTag>
-                                ) : (
-                                  <SoftTag tone="slate">备节点</SoftTag>
-                                )
-                              ) : (
-                                <SoftTag tone="slate">独立节点</SoftTag>
-                              )}
-                            </div>
-                            <div className="mono-num mt-1 text-[11.5px] pc-text-muted">
-                              {node.name !== node.address
-                                ? [node.address, node.engine_version].filter(Boolean).join(' · ')
-                                : node.engine_version || '-'}
-                            </div>
-                          </div>
-
-                          <div className="mono-num shrink-0 text-right">
-                            <div className="text-[13px] font-semibold pc-text">
-                              {node.active_conns || 0}
-                            </div>
-                            <div className="text-[11px] pc-text-muted">连接</div>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-
-                  {/* Bottom Stats & Action Row */}
-                  <div
-                    className="flex flex-wrap items-center justify-between gap-2.5 pt-3"
-                    style={{ borderTop: '1px solid var(--pc-border-subtle)' }}
-                  >
-                    <div className="mono-num flex flex-wrap items-center gap-3 text-[12px] pc-text-muted">
-                      <Link
-                        to={`/load-balancers/${cl.id}?tab=listeners`}
-                        className="cloud-flow-node hover:underline"
-                      >
-                        {cl.listener_count} 监听
-                      </Link>
-                      <Link
-                        to={`/load-balancers/${cl.id}?tab=pools`}
-                        className="cloud-flow-node hover:underline"
-                      >
-                        {cl.pool_count} 后端组
-                      </Link>
-                      <span>
-                        <span className="pc-text-success">{inM.toFixed(1)}M</span> /{' '}
-                        <strong className="pc-text">{outM.toFixed(1)}M</strong>
-                      </span>
-                      <span>
-                        {qps}/s · {conns}
-                      </span>
-                    </div>
-
-                    <div className="whitespace-nowrap">
-                      <Button
-                        type="link"
-                        size="small"
-                        style={{ padding: 0 }}
-                        onClick={() => navigate(`/monitor?cluster_id=${cl.id}`)}
-                      >
-                        监控
-                      </Button>
-                      <span className="ali-sep">|</span>
-                      <Button
-                        type="link"
-                        size="small"
-                        style={{ padding: 0 }}
-                        onClick={() => navigate(`/load-balancers/${cl.id}?tab=listeners`)}
-                      >
-                        监听
-                      </Button>
-                      <span className="ali-sep">|</span>
-                      <Button
-                        type="link"
-                        size="small"
-                        style={{ padding: 0 }}
-                        onClick={() => navigate(`/load-balancers/${cl.id}?tab=pools`)}
-                      >
-                        后端组
-                      </Button>
-                      <span className="ali-sep">|</span>
-                      <Dropdown menu={{ items: buildMoreMenu(cl) }} trigger={['click']}>
-                        <Button type="link" size="small" style={{ padding: 0 }}>
-                          更多 <DownOutlined style={{ fontSize: 10 }} />
-                        </Button>
-                      </Dropdown>
-                    </div>
-                  </div>
+                <div className="mono-num whitespace-nowrap">
+                  <div>{conns} 连接</div>
+                  <div className="xc-cell-sub">{bw.toFixed(2)} Mbps</div>
                 </div>
               )
-            })}
-          </div>
-        </div>
-      )}
+            }
+          },
+          {
+            title: '操作',
+            render: (_, cl) => (
+              <div className="xc-actions">
+                <Link to={`/load-balancers/${cl.id}?tab=listeners`} className="xc-link">
+                  监听管理
+                </Link>
+                <i className="xc-sep">|</i>
+                <Link to={`/load-balancers/${cl.id}?tab=nodes`} className="xc-link">
+                  节点管理
+                </Link>
+                {canManageNode && cl.node_count > 0 && (
+                  <>
+                    <i className="xc-sep">|</i>
+                    <button
+                      type="button"
+                      className="xc-link"
+                      disabled={probingId === cl.id}
+                      onClick={() => handleSyncRemote(cl)}
+                    >
+                      {probingId === cl.id ? '同步中...' : '同步配置'}
+                    </button>
+                  </>
+                )}
+                <i className="xc-sep">|</i>
+                <Dropdown menu={{ items: buildMoreMenu(cl) }} trigger={['click']}>
+                  <button type="button" className="xc-link inline-flex items-center gap-1">
+                    <span>更多</span>
+                    <DownOutlined style={{ fontSize: 9 }} />
+                  </button>
+                </Dropdown>
+              </div>
+            )
+          }
+        ]}
+      />
+
+      {/* Flush Bottom Batch & Pagination Bar */}
+      <XConsoleFootbar
+        total={filteredClusters.length}
+        page={page}
+        pageSize={pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        selectable
+        allChecked={allChecked}
+        indeterminate={indeterminate}
+        onToggleAll={(checked) => {
+          if (checked) {
+            setSelectedRowKeys(Array.from(new Set([...selectedRowKeys, ...pageIds])))
+          } else {
+            setSelectedRowKeys(selectedRowKeys.filter((k) => !pageIds.includes(Number(k))))
+          }
+        }}
+        batchActions={
+          canManageNode && (
+            <>
+              <Button
+                size="small"
+                disabled={selectedRowKeys.length === 0}
+                loading={batchBusy}
+                onClick={() => handleBatchAction('probe')}
+              >
+                批量巡检
+              </Button>
+              <Button
+                size="small"
+                disabled={selectedRowKeys.length === 0}
+                loading={batchBusy}
+                onClick={() => handleBatchAction('sync')}
+              >
+                批量同步配置
+              </Button>
+            </>
+          )
+        }
+      />
 
       {/* Create Instance Modal */}
       <Modal
-        title="新建负载均衡实例"
+        title="创建实例"
         width={460}
         open={createOpen}
         onCancel={() => setCreateOpen(false)}
         onOk={handleCreateFinish}
         confirmLoading={creating}
-        okText="创建"
+        okText="确定"
         cancelText="取消"
       >
         <Form
@@ -627,11 +643,11 @@ export const LoadBalancersPage: React.FC = () => {
             >
               <Input />
             </Form.Item>
-            <Form.Item label="分组" name="environment">
+            <Form.Item label="业务分组" name="environment">
               <Input />
             </Form.Item>
           </div>
-          <Form.Item label="引擎" name="engine" rules={[{ required: true }]}>
+          <Form.Item label="负载均衡引擎" name="engine" rules={[{ required: true }]}>
             <Select
               options={[
                 { value: 'haproxy', label: 'HAProxy' },
@@ -639,7 +655,7 @@ export const LoadBalancersPage: React.FC = () => {
               ]}
             />
           </Form.Item>
-          <Form.Item label="备注" name="description" style={{ marginBottom: 0 }}>
+          <Form.Item label="备注说明" name="description" style={{ marginBottom: 0 }}>
             <Input />
           </Form.Item>
         </Form>
@@ -648,30 +664,84 @@ export const LoadBalancersPage: React.FC = () => {
       {/* Edit Instance Drawer */}
       <Drawer
         title={editCluster ? `编辑实例：${editCluster.name}` : '编辑实例'}
-        width={440}
+        width={500}
         open={editCluster !== null}
         onClose={() => setEditCluster(null)}
         footer={
-          <Space>
-            <Button onClick={() => setEditCluster(null)}>取消</Button>
-            <Button type="primary" onClick={() => editForm.submit()}>
-              保存
+          <>
+            <Button type="primary" loading={editSaving} onClick={() => editForm.submit()}>
+              保存并同步
             </Button>
-          </Space>
+            <Button onClick={() => setEditCluster(null)}>取消</Button>
+          </>
         }
       >
         <Form form={editForm} layout="vertical" onFinish={handleEditFinish}>
           <div className="grid grid-cols-2 gap-x-4">
-            <Form.Item label="实例名称" name="name" rules={[{ required: true }]}>
+            <Form.Item
+              label="实例名称"
+              name="name"
+              rules={[
+                { required: true, message: '请填写实例名称' },
+                {
+                  validator: async (_, val) => {
+                    const clean = String(val || '').trim().toLowerCase()
+                    if (!clean) return
+                    const dup = clusters.find(
+                      (c) => c.id !== editCluster?.id && c.name.trim().toLowerCase() === clean
+                    )
+                    if (dup) throw new Error(`实例名称「${dup.name}」已存在`)
+                  }
+                }
+              ]}
+            >
               <Input />
             </Form.Item>
-            <Form.Item label="分组" name="environment">
+            <Form.Item label="业务分组" name="environment">
               <Input />
             </Form.Item>
           </div>
-          <Form.Item label="备注" name="description">
+          <Form.Item label="备注说明" name="description">
             <Input />
           </Form.Item>
+
+          <div
+            className="space-y-3 rounded-[2px] border p-3.5"
+            style={{ borderColor: 'var(--pc-border)', background: 'var(--pc-surface-subtle)' }}
+          >
+            <Form.Item
+              label="启用 Keepalived VRRP 高可用"
+              name="keepalived_enabled"
+              valuePropName="checked"
+              style={{ marginBottom: 4 }}
+            >
+              <Switch size="small" />
+            </Form.Item>
+
+            {watchEditKa && (
+              <>
+                <Form.Item
+                  label="虚拟服务地址 VIP 列表（每行一条 IP/掩码）"
+                  name="vip_addresses_text"
+                  rules={[{ required: true, whitespace: true, message: '启用 Keepalived 时至少需配置一个 VIP 地址' }]}
+                  style={{ marginBottom: 8 }}
+                >
+                  <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} className="mono-num" />
+                </Form.Item>
+                <div className="grid grid-cols-2 gap-x-4">
+                  <Form.Item label="VRRP Router ID (1-255)" name="vrrp_router_id" style={{ marginBottom: 8 }}>
+                    <InputNumber min={1} max={255} precision={0} style={{ width: '100%' }} />
+                  </Form.Item>
+                  <Form.Item label="绑定网卡接口" name="vrrp_interface" style={{ marginBottom: 8 }}>
+                    <Input className="mono-num" />
+                  </Form.Item>
+                </div>
+                <Form.Item label="VRRP 认证密码（留空保持不变）" name="vrrp_auth_pass" style={{ marginBottom: 0 }}>
+                  <Input.Password />
+                </Form.Item>
+              </>
+            )}
+          </div>
         </Form>
       </Drawer>
     </div>

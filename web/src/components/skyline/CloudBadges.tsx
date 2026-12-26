@@ -1,35 +1,30 @@
 import React from 'react'
 import type { BackendServerItem, UpstreamPoolItem } from '../../types'
+import { XConsoleStatus } from '../xconsole/XConsoleWidgets'
 
 export type SoftTone = 'blue' | 'green' | 'purple' | 'amber' | 'red' | 'slate'
 
 export const ProtocolTag: React.FC<{ protocol: string }> = ({ protocol }) => {
-  const p = (protocol || 'http').toLowerCase()
-  const cls = p === 'https' ? 'proto-https' : p === 'tcp' ? 'proto-tcp' : 'proto-http'
-  return <span className={`alb-proto-tag ${cls}`}>{p.toUpperCase()}</span>
+  const p = (protocol || 'http').toUpperCase()
+  return <span style={{ color: 'var(--pc-text)' }}>{p}</span>
 }
 
 export const SoftTag: React.FC<{
   tone?: SoftTone
   className?: string
   children: React.ReactNode
-}> = ({ tone = 'slate', className = '', children }) => (
-  <span className={`alb-soft-tag tone-${tone} ${className}`}>{children}</span>
+}> = ({ className = '', children }) => (
+  <span className={className} style={{ color: 'var(--pc-text)' }}>
+    {children}
+  </span>
 )
 
 export const InlineDotStatus: React.FC<{
   active: boolean
   activeText?: string
   inactiveText?: string
-}> = ({ active, activeText = '运行中', inactiveText = '已停用' }) => (
-  <span
-    className={`inline-flex items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium ${
-      active ? 'pc-text-success' : 'pc-text-muted'
-    }`}
-  >
-    <span className={`alb-dot ${active ? 'alb-dot-green' : 'alb-dot-gray'}`} />
-    <span>{active ? activeText : inactiveText}</span>
-  </span>
+}> = ({ active, activeText = '运行中', inactiveText = '已停止' }) => (
+  <XConsoleStatus kind={active ? 'ok' : 'off'} text={active ? activeText : inactiveText} />
 )
 
 export function isServerHealthy(s: BackendServerItem): boolean {
@@ -38,12 +33,13 @@ export function isServerHealthy(s: BackendServerItem): boolean {
 }
 
 export function getPoolHealthStats(pool?: UpstreamPoolItem | null) {
-  if (!pool) return { healthy: 0, total: 0, drain: 0, maint: 0 }
+  if (!pool) return { healthy: 0, total: 0, drain: 0, maint: 0, backup: 0 }
   const total = pool.servers.length
   const healthy = pool.servers.filter(isServerHealthy).length
   const drain = pool.servers.filter((s) => s.state === 'drain').length
   const maint = pool.servers.filter((s) => s.state === 'maint').length
-  return { healthy, total, drain, maint }
+  const backup = pool.servers.filter((s) => s.is_backup).length
+  return { healthy, total, drain, maint, backup }
 }
 
 export const PoolHealthChip: React.FC<{
@@ -51,53 +47,20 @@ export const PoolHealthChip: React.FC<{
   healthy: number
   total: number
   onClick?: () => void
-}> = ({ poolName, healthy, total, onClick }) => {
-  const txtCls =
-    total === 0
-      ? 'pc-text-muted'
-      : healthy === total
-      ? 'pc-text-success'
-      : healthy > 0
-      ? 'pc-text-warn'
-      : 'pc-text-danger'
-
-  const barPct = total > 0 ? Math.round((healthy / total) * 100) : 0
-  const barColor =
-    total === 0
-      ? '#94a3b8'
-      : healthy === total
-      ? '#10b981'
-      : healthy > 0
-      ? '#f59e0b'
-      : '#ef4444'
-
-  return (
-    <span
-      role={onClick ? 'button' : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      title={poolName}
-      onClick={onClick}
-      onKeyDown={onClick ? (e) => e.key === 'Enter' && onClick() : undefined}
-      className={`alb-pool-chip ${onClick ? 'clickable' : ''}`}
-    >
-      <span className="mono-num truncate font-medium pc-text">{poolName}</span>
-      <span className="inline-flex shrink-0 items-center gap-1.5">
-        <span
-          className="h-[5px] w-[28px] overflow-hidden rounded-full"
-          style={{ background: 'var(--pc-surface-hover)' }}
-        >
-          <span
-            className="block h-full rounded-full"
-            style={{ width: `${barPct}%`, backgroundColor: barColor }}
-          />
-        </span>
-        <span className={`mono-num text-[11.5px] font-semibold ${txtCls}`}>
-          {healthy}/{total}
-        </span>
-      </span>
-    </span>
-  )
-}
+}> = ({ poolName, healthy, total, onClick }) => (
+  <div>
+    {onClick ? (
+      <button type="button" onClick={onClick} className="xc-link">
+        {poolName}
+      </button>
+    ) : (
+      <span>{poolName}</span>
+    )}
+    <div className="xc-cell-muted">
+      后端服务器: {healthy}/{total}
+    </div>
+  </div>
+)
 
 export function resolveDisplayEndpointHost(
   bindAddress: string,
@@ -119,12 +82,12 @@ export function formatForwardRule(
   pathPrefix?: string
 ): { text: string; isCustom: boolean } {
   if ((protocol || '').toLowerCase() === 'tcp') {
-    return { text: '四层透传', isCustom: false }
+    return { text: '四层转发', isCustom: false }
   }
   const dom = (domains || '').trim()
   const pth = (pathPrefix || '/').trim() || '/'
   if (!dom || dom === '*' || dom === '_') {
-    return { text: `全部域名 ${pth}`, isCustom: pth !== '/' }
+    return { text: `* ${pth}`, isCustom: pth !== '/' }
   }
   return { text: `${dom} ${pth}`, isCustom: true }
 }

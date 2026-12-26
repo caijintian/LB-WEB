@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, TypeDecorator
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -11,6 +11,27 @@ from .database import Base
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+class UTCDateTime(TypeDecorator):
+    """Store UTC datetimes consistently in SQLite and always return timezone-aware UTC datetimes."""
+
+    impl = DateTime
+    cache_ok = True
+
+    def process_bind_param(self, value: Optional[datetime], dialect):
+        if value is None:
+            return None
+        if value.tzinfo is not None:
+            return value.astimezone(timezone.utc).replace(tzinfo=None)
+        return value
+
+    def process_result_value(self, value: Optional[datetime], dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
 
 
 class Role(Base):
@@ -22,8 +43,8 @@ class Role(Base):
     description: Mapped[str] = mapped_column(String(255), default="")
     is_builtin: Mapped[bool] = mapped_column(Boolean, default=False)
     permissions_json: Mapped[str] = mapped_column(Text, default="[]")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
 
 
 class User(Base):
@@ -37,8 +58,8 @@ class User(Base):
     scope_type: Mapped[str] = mapped_column(String(32), default="all")  # all|groups|instances
     scope_values_json: Mapped[str] = mapped_column(Text, default="[]")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    last_login_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
 
 
 class Credential(Base):
@@ -52,8 +73,8 @@ class Credential(Base):
     passphrase_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     description: Mapped[str] = mapped_column(String(255), default="")
     created_by: Mapped[str] = mapped_column(String(64), default="admin")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
 
 
 class LBCluster(Base):
@@ -69,6 +90,7 @@ class LBCluster(Base):
     keepalived_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     vip_address: Mapped[str] = mapped_column(String(64), default="")
     vip_cidr: Mapped[int] = mapped_column(Integer, default=24)
+    vip_addresses_json: Mapped[str] = mapped_column(Text, default="[]")
     vrrp_router_id: Mapped[int] = mapped_column(Integer, default=51)
     vrrp_interface: Mapped[str] = mapped_column(String(64), default="eth0")
     vrrp_auth_pass_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -76,7 +98,7 @@ class LBCluster(Base):
     # Custom global / defaults snippet override
     global_custom_snippet: Mapped[str] = mapped_column(Text, default="")
     config_version: Mapped[int] = mapped_column(Integer, default=1)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
 
     nodes: Mapped[List["LBNode"]] = relationship(
         "LBNode", back_populates="cluster", cascade="all, delete-orphan"
@@ -133,9 +155,26 @@ class LBNode(Base):
     err_5xx_count: Mapped[int] = mapped_column(Integer, default=0)
     in_mbps: Mapped[float] = mapped_column(Float, default=0.0)
     out_mbps: Mapped[float] = mapped_column(Float, default=0.0)
+    # Host OS & kernel network telemetry (real SSH zero-agent collection)
+    cpu_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    cpu_si_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    mem_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    mem_used_mb: Mapped[int] = mapped_column(Integer, default=0)
+    mem_total_mb: Mapped[int] = mapped_column(Integer, default=0)
+    load_1m: Mapped[float] = mapped_column(Float, default=0.0)
+    load_5m: Mapped[float] = mapped_column(Float, default=0.0)
+    tcp_established: Mapped[int] = mapped_column(Integer, default=0)
+    tcp_time_wait: Mapped[int] = mapped_column(Integer, default=0)
+    tcp_syn_recv: Mapped[int] = mapped_column(Integer, default=0)
+    fd_used: Mapped[int] = mapped_column(Integer, default=0)
+    fd_limit: Mapped[int] = mapped_column(Integer, default=0)
+    conntrack_used: Mapped[int] = mapped_column(Integer, default=0)
+    conntrack_max: Mapped[int] = mapped_column(Integer, default=0)
+    net_rx_drop: Mapped[int] = mapped_column(Integer, default=0)
+    net_tx_drop: Mapped[int] = mapped_column(Integer, default=0)
     last_error: Mapped[str] = mapped_column(String(512), default="")
-    last_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    last_checked_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
 
     cluster: Mapped["LBCluster"] = relationship("LBCluster", back_populates="nodes")
 
@@ -155,8 +194,8 @@ class UpstreamPool(Base):
     health_check_rise: Mapped[int] = mapped_column(Integer, default=2)
     keepalive_conns: Mapped[int] = mapped_column(Integer, default=32)
     extra_options: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
 
     cluster: Mapped["LBCluster"] = relationship("LBCluster", back_populates="pools")
     servers: Mapped[List["BackendServer"]] = relationship(
@@ -183,7 +222,7 @@ class BackendServer(Base):
     active_sessions: Mapped[int] = mapped_column(Integer, default=0)
     check_duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     last_check_reason: Mapped[str] = mapped_column(String(128), default="")
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
 
     pool: Mapped["UpstreamPool"] = relationship("UpstreamPool", back_populates="servers")
 
@@ -195,16 +234,16 @@ class SSLCertificate(Base):
     name: Mapped[str] = mapped_column(String(128), unique=True, index=True)
     domains: Mapped[str] = mapped_column(String(512), default="")
     issuer: Mapped[str] = mapped_column(String(255), default="")
-    not_before: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    not_after: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    not_before: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    not_after: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     cert_pem_enc: Mapped[str] = mapped_column(Text)
     key_pem_enc: Mapped[str] = mapped_column(Text)
     chain_pem_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(String(32), default="manual")  # manual|self_signed|acme
     auto_renew: Mapped[bool] = mapped_column(Boolean, default=False)
     created_by: Mapped[str] = mapped_column(String(64), default="admin")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
 
 
 class ListenerRoute(Base):
@@ -227,14 +266,50 @@ class ListenerRoute(Base):
     websocket_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     proxy_protocol: Mapped[bool] = mapped_column(Boolean, default=False)
     rate_limit_rps: Mapped[int] = mapped_column(Integer, default=0)
-    ip_whitelist: Mapped[str] = mapped_column(String(512), default="")
-    ip_blacklist: Mapped[str] = mapped_column(String(512), default="")
+    ip_whitelist: Mapped[str] = mapped_column(Text, default="")
+    ip_blacklist: Mapped[str] = mapped_column(Text, default="")
+    acl_mode: Mapped[str] = mapped_column(String(16), default="")  # ""|none|whitelist|blacklist
+    acl_group_ids_json: Mapped[str] = mapped_column(Text, default="[]")
+    client_ip_source: Mapped[str] = mapped_column(String(16), default="socket")  # socket|xff
+    trusted_proxies: Mapped[str] = mapped_column(Text, default="")
+    acl_deny_status: Mapped[int] = mapped_column(Integer, default=403)  # 403|404|444
+    acl_protected_paths: Mapped[str] = mapped_column(String(512), default="")
     custom_directives: Mapped[str] = mapped_column(Text, default="")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
 
     cluster: Mapped["LBCluster"] = relationship("LBCluster", back_populates="listeners")
+
+
+class IPACLGroup(Base):
+    __tablename__ = "ip_acl_groups"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    description: Mapped[str] = mapped_column(String(255), default="")
+    created_by: Mapped[str] = mapped_column(String(64), default="admin")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+
+    entries: Mapped[List["IPACLEntry"]] = relationship(
+        "IPACLEntry", back_populates="group", cascade="all, delete-orphan"
+    )
+
+
+class IPACLEntry(Base):
+    __tablename__ = "ip_acl_entries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("ip_acl_groups.id"), index=True)
+    cidr: Mapped[str] = mapped_column(String(64), index=True)
+    comment: Mapped[str] = mapped_column(String(255), default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    expired_reclaimed: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+
+    group: Mapped["IPACLGroup"] = relationship("IPACLGroup", back_populates="entries")
 
 
 class ConfigSnapshot(Base):
@@ -246,6 +321,8 @@ class ConfigSnapshot(Base):
     engine: Mapped[str] = mapped_column(String(32), default="haproxy")
     rendered_config: Mapped[str] = mapped_column(Text)
     rendered_upstreams: Mapped[str] = mapped_column(Text, default="")
+    rendered_stream: Mapped[str] = mapped_column(Text, default="")
+    topology_state_json: Mapped[str] = mapped_column(Text, default="")
     keepalived_master_cfg: Mapped[str] = mapped_column(Text, default="")
     keepalived_backup_cfg: Mapped[str] = mapped_column(Text, default="")
     diff_summary: Mapped[str] = mapped_column(Text, default="")
@@ -253,7 +330,7 @@ class ConfigSnapshot(Base):
     canary_mode: Mapped[bool] = mapped_column(Boolean, default=True)
     publish_log: Mapped[str] = mapped_column(Text, default="")
     triggered_by: Mapped[str] = mapped_column(String(64), default="admin")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
 
     cluster: Mapped["LBCluster"] = relationship("LBCluster", back_populates="snapshots")
 
@@ -269,7 +346,7 @@ class NotifyChannel(Base):
     on_drift: Mapped[bool] = mapped_column(Boolean, default=True)
     on_failover: Mapped[bool] = mapped_column(Boolean, default=True)
     on_publish_fail: Mapped[bool] = mapped_column(Boolean, default=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
 
 
 class AuditLog(Base):
@@ -282,7 +359,7 @@ class AuditLog(Base):
     resource: Mapped[str] = mapped_column(String(255), default="")
     detail: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(32), default="success")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
 
 
 class PortMetricSample(Base):
@@ -299,9 +376,57 @@ class PortMetricSample(Base):
     in_mbps: Mapped[float] = mapped_column(Float, default=0.0)
     out_mbps: Mapped[float] = mapped_column(Float, default=0.0)
     qps: Mapped[int] = mapped_column(Integer, default=0)
+    cps: Mapped[int] = mapped_column(Integer, default=0)
     active_conns: Mapped[int] = mapped_column(Integer, default=0)
+    hrsp_2xx: Mapped[int] = mapped_column(Integer, default=0)
+    hrsp_3xx: Mapped[int] = mapped_column(Integer, default=0)
+    hrsp_4xx: Mapped[int] = mapped_column(Integer, default=0)
     err_5xx: Mapped[int] = mapped_column(Integer, default=0)
+    conn_errors: Mapped[int] = mapped_column(Integer, default=0)
+    retries: Mapped[int] = mapped_column(Integer, default=0)
+    queue_cur: Mapped[int] = mapped_column(Integer, default=0)
+    ctime_ms: Mapped[int] = mapped_column(Integer, default=0)
+    rtime_ms: Mapped[int] = mapped_column(Integer, default=0)
+    ttime_ms: Mapped[int] = mapped_column(Integer, default=0)
     load_pct: Mapped[int] = mapped_column(Integer, default=0)
-    sampled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+    sampled_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
 
     cluster: Mapped["LBCluster"] = relationship("LBCluster", back_populates="metric_samples")
+
+
+class AlertRule(Base):
+    __tablename__ = "alert_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True)
+    metric_key: Mapped[str] = mapped_column(String(64), index=True)
+    operator: Mapped[str] = mapped_column(String(8), default=">=")  # >=|>|<=|<|==
+    threshold: Mapped[float] = mapped_column(Float, default=80.0)
+    severity: Mapped[str] = mapped_column(String(16), default="warning")  # critical|warning|info
+    cluster_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    cooldown_minutes: Mapped[int] = mapped_column(Integer, default=10)
+    notify_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_triggered_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64), default="admin")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+
+
+class AlertEvent(Base):
+    __tablename__ = "alert_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    rule_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    event_type: Mapped[str] = mapped_column(String(32), index=True)  # threshold|vip_failover|config_drift|node_offline|cert_expiring
+    severity: Mapped[str] = mapped_column(String(16), default="warning")  # critical|warning|info
+    cluster_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    cluster_name: Mapped[str] = mapped_column(String(128), default="")
+    target: Mapped[str] = mapped_column(String(255), default="")
+    metric_value: Mapped[str] = mapped_column(String(64), default="")
+    title: Mapped[str] = mapped_column(String(255), default="")
+    detail: Mapped[str] = mapped_column(Text, default="")
+    notified: Mapped[bool] = mapped_column(Boolean, default=False)
+    acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
+    resolved: Mapped[bool] = mapped_column(Boolean, default=False)
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
