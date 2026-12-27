@@ -19,7 +19,6 @@ import { TopologyGraph, type TopologyPayload } from '../components/skyline/Topol
 import {
   XConsolePageHeader,
   XConsoleStatus,
-  XConsoleUtilityButtons,
   formatClusterCode,
   formatPoolCode
 } from '../components/xconsole/XConsoleWidgets'
@@ -528,10 +527,7 @@ export const LoadBalancerDetailPage: React.FC = () => {
             key: 'topology',
             label: '流量拓扑',
             children: (
-              <div className="space-y-3">
-                <div className="flex justify-end">
-                  <XConsoleUtilityButtons onRefresh={loadTopology} refreshing={topoLoading} />
-                </div>
+              <div>
                 {topoLoading && !topo ? (
                   <div className="flex justify-center py-12">
                     <Spin />
@@ -542,6 +538,8 @@ export const LoadBalancerDetailPage: React.FC = () => {
                     data={topo}
                     canWrite={canControlTraffic}
                     onRuntimeControl={handleTopoRuntimeControl}
+                    onRefresh={loadTopology}
+                    refreshing={topoLoading}
                   />
                 ) : (
                   <Empty description="暂无拓扑数据" />

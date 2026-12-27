@@ -1092,3 +1092,306 @@ pre,
   -webkit-box-shadow: 0 0 0 1000px var(--pc-surface) inset !important;
   transition: background-color 5000s ease-in-out 0s;
 }
+
+/* ===== Style E: Service-Mesh Donut-Node Graph & Docked Live Inspector ===== */
+@keyframes mesh-flow-dash {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes mesh-alert-pulse {
+  0% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(1.42);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.42);
+  }
+}
+
+.mesh-shell {
+  display: flex;
+  border: 1px solid var(--pc-border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--pc-surface);
+  min-height: 580px;
+}
+
+@media (max-width: 1024px) {
+  .mesh-shell {
+    flex-direction: column;
+  }
+  .mesh-inspector {
+    width: 100% !important;
+    border-left: 0 !important;
+    border-top: 1px solid var(--pc-border);
+  }
+}
+
+.mesh-stage-pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mesh-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--pc-border);
+  background: var(--pc-surface-subtle);
+}
+
+[data-theme='dark'] .mesh-topbar {
+  background: #101726;
+  border-bottom-color: rgba(148, 163, 184, 0.14);
+}
+
+.mesh-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 4px;
+  border: 1px solid var(--pc-border-strong);
+  background: var(--pc-surface);
+  color: var(--pc-text);
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+[data-theme='dark'] .mesh-filter-pill {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}
+
+.mesh-filter-pill:hover {
+  border-color: var(--pc-brand);
+  color: var(--pc-brand);
+}
+
+.mesh-filter-pill.active {
+  border-color: var(--pc-brand);
+  background: var(--pc-brand-soft);
+  color: var(--pc-brand);
+  font-weight: 600;
+}
+
+.mesh-filter-pill.danger {
+  border-color: var(--pc-danger-border);
+  color: var(--pc-danger);
+}
+
+.mesh-filter-pill.danger:hover,
+.mesh-filter-pill.danger.active {
+  border-color: var(--pc-danger);
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--pc-danger);
+  font-weight: 600;
+}
+
+.mesh-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid var(--pc-border-strong);
+  background: var(--pc-surface);
+  color: var(--pc-text-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+[data-theme='dark'] .mesh-tool-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}
+
+.mesh-tool-btn:hover {
+  border-color: var(--pc-brand);
+  color: var(--pc-brand);
+}
+
+.mesh-tool-btn.active {
+  border-color: var(--pc-brand);
+  background: var(--pc-brand-soft);
+  color: var(--pc-brand);
+  font-weight: 500;
+}
+
+.mesh-viewport {
+  position: relative;
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 36px;
+  min-height: 510px;
+  background-image: radial-gradient(circle, var(--mesh-dot-color) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.mesh-floating-tools {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--pc-border);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+}
+
+[data-theme='dark'] .mesh-floating-tools {
+  background: rgba(17, 24, 39, 0.82);
+  border-color: rgba(148, 163, 184, 0.2);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+[data-theme='light'] .mesh-viewport {
+  background-color: #f6f9fd;
+  --mesh-dot-color: rgba(100, 116, 139, 0.22);
+}
+
+[data-theme='dark'] .mesh-viewport {
+  background-color: #0b111e;
+  --mesh-dot-color: rgba(148, 163, 184, 0.16);
+  box-shadow: inset 0 0 80px rgba(37, 99, 235, 0.06);
+}
+
+.mesh-edge-flow {
+  stroke-dasharray: 4 20;
+  animation: mesh-flow-dash 1.3s linear infinite;
+}
+
+.mesh-alert-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mesh-alert-pulse 2s ease-out infinite;
+}
+
+.mesh-node-g {
+  cursor: pointer;
+  transition: opacity 0.18s ease;
+}
+
+.mesh-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--pc-border);
+  background: var(--pc-surface-subtle);
+  font-size: 11.5px;
+  color: var(--pc-text-muted);
+}
+
+[data-theme='dark'] .mesh-footer {
+  background: #101726;
+  border-top-color: rgba(148, 163, 184, 0.14);
+}
+
+/* Right Docked Live Inspector Panel */
+.mesh-inspector {
+  width: 318px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--pc-border);
+  background: var(--pc-surface);
+  display: flex;
+  flex-direction: column;
+}
+
+[data-theme='dark'] .mesh-inspector {
+  background: #111827;
+  border-left-color: rgba(148, 163, 184, 0.16);
+}
+
+.mesh-insp-header {
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--pc-border-subtle);
+}
+
+[data-theme='dark'] .mesh-insp-header {
+  border-bottom-color: rgba(148, 163, 184, 0.14);
+}
+
+.mesh-insp-body {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.mesh-kpi-card {
+  border: 1px solid var(--pc-border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: var(--pc-surface-subtle);
+}
+
+[data-theme='dark'] .mesh-kpi-card {
+  background: #161f32;
+  border-color: rgba(148, 163, 184, 0.15);
+}
+
+.mesh-member-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--pc-border-subtle);
+  background: var(--pc-surface);
+  color: var(--pc-text);
+  font-size: 11.5px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+[data-theme='dark'] .mesh-member-row {
+  background: rgba(255, 255, 255, 0.025);
+  border-color: rgba(148, 163, 184, 0.12);
+}
+
+.mesh-member-row:hover {
+  border-color: var(--pc-brand);
+  background: var(--pc-brand-soft);
+}
